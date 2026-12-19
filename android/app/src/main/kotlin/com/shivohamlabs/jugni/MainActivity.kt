@@ -1,5 +1,83 @@
 package com.shivohamlabs.jugni
 
-import io.flutter.embedding.android.FlutterActivity
+import android.app.*
+import android.os.*
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import com.ryanheise.audioservice.AudioServiceActivity
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import com.yausername.ffmpeg.FFmpeg
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import kotlin.concurrent.thread
 
-class MainActivity : FlutterActivity()
+class DownloadService : Service() {
+    override fun onBind(intent: Intent?) = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(NotificationChannel("downloads","Downloads",NotificationManager.IMPORTANCE_LOW))
+        val notification = NotificationCompat.Builder(this,"downloads")
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Jugni · YouTube import (via yt-dlp)")
+            .setContentText(intent?.getStringExtra("line") ?: "Downloading audio")
+            .setOnlyAlertOnce(true).setOngoing(true).build()
+        startForeground(41,notification)
+        return START_NOT_STICKY
+    }
+}
+class MainActivity : AudioServiceActivity() {
+    override fun configureFlutterEngine(engine: FlutterEngine) {
+        super.configureFlutterEngine(engine)
+        val channel = MethodChannel(engine.dartExecutor.binaryMessenger,"jugni/tools")
+        channel.setMethodCallHandler { call, result ->
+            thread {
+                val service = Intent(this,DownloadService::class.java)
+                val args = call.argument<List<String>>("args") ?: emptyList()
+                val download = call.method == "yt" && args.contains("-x")
+                try {
+                    val dl = YoutubeDL.getInstance()
+                    val value = when (call.method) {
+                        "cancel" -> { dl.destroyProcessById("jugni"); null }
+                        "update" -> {
+                            dl.init(applicationContext)
+                            dl.updateYoutubeDL(applicationContext)
+                            dl.versionName(applicationContext)
+                        }
+                        "ff" -> {
+                            FFmpeg.getInstance().init(applicationContext)
+                            val builder = ProcessBuilder(listOf(applicationInfo.nativeLibraryDir + "/libffmpeg.so") + args)
+                            builder.environment()["LD_LIBRARY_PATH"] = noBackupFilesDir.absolutePath + "/youtubedl-android/packages/ffmpeg/usr/lib"
+                            val process = builder.redirectErrorStream(true).start()
+                            val text = process.inputStream.bufferedReader().use { it.readText() }
+                            if (process.waitFor() != 0 && call.argument<Boolean>("probe") != true) error(text.takeLast(600))
+                            text
+                        }
+                        "yt" -> {
+                            if (download) {
+                                if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
+                            }
+                            dl.init(applicationContext)
+                            FFmpeg.getInstance().init(applicationContext)
+                            val request = YoutubeDLRequest(call.argument<String>("url")!!).addCommands(args)
+                            var last = 0L
+                            dl.execute(request,"jugni",false) { _,_,line ->
+                                runOnUiThread { channel.invokeMethod("progress",line) }
+                                if (download && SystemClock.elapsedRealtime()-last>1500) {
+                                    startService(service.putExtra("line",line.take(90)))
+                                    last = SystemClock.elapsedRealtime()
+                                }
+                            }.out
+                        }
+                        else -> error("Unknown operation")
+                    }
+                    runOnUiThread { result.success(value) }
+                } catch (e: Exception) {
+                    runOnUiThread { result.error("media",e.message?.takeLast(500),null) }
+                } finally {
+                    if (download) stopService(service)
+                }
+            }
+        }
+    }
+}
