@@ -1,0 +1,41 @@
+# Build Jugni
+
+Use stable Flutter (development version 3.50.3), Git and JDK 17 or compatible. Run `flutter doctor -v`, `flutter pub get`, `flutter analyze lib test` and `flutter test` from the checkout. Keep Flutter outside the repository for normal development. A workspace-local SDK can be used in PowerShell with the following commands.
+
+```powershell
+$env:Path = "$pwd\.sdk\flutter\bin;$env:Path"
+$env:PUB_CACHE = "$pwd\.sdk\pub"
+```
+
+## Windows x64
+
+Install Visual Studio 2022 with Desktop development with C++, MSVC, CMake tools and a Windows SDK. Enable developer mode for plugin symlinks. Run the build and bundle steps before testing file scans. The standalone FFmpeg CLI is required in addition to media_kit's libraries.
+
+```powershell
+flutter build windows
+./tools/bundle.ps1
+./build/windows/x64/runner/Release/jugni.exe
+```
+
+For debugging, run `flutter build windows --debug`, then `./tools/bundle.ps1 build/windows/x64/runner/Debug` and `flutter run -d windows`. The bundle script retrieves yt-dlp from GitHub and FFmpeg essentials from Gyan. App updates prefer the downloaded yt-dlp in application support.
+
+### This workstation
+
+The local build used the installed MSVC and Windows SDK with CLion's CMake and Ninja. Visual Studio lacks the CMake and ATL components. The ignored workspace SDK has local compiler discovery paths, and `build/compat/atlstr.h` provides two Windows string conversion helpers for the secure storage plugin. These local changes are unnecessary with a complete Visual Studio installation including ATL. The local fallback uses `./build/native.cmd` after Flutter generates its CMake configuration. To run the muted native smoke test with the local FFmpeg tools and extracted libmpv, use `flutter test --no-pub --dart-define=JUGNI_TEST_BIN=build/bin`.
+
+## Android
+
+Install Android Studio, SDK tools, platform and NDK matching Flutter. Accept the SDK licenses. Connect a device with USB debugging and use `flutter devices` and `flutter run -d DEVICE_ID`. Gradle resolves youtubedl-android and its FFmpeg module from Maven Central. Build with `flutter build apk --release --split-per-abi`. Check build/app/outputs/flutter-apk. Minimum API 24. The generated signing configuration uses a development key. Configure a persistent private release key before publishing updates.
+
+## Release
+
+The GitHub workflow builds on manual dispatch or tags matching v*. Only tags publish. Review notices, signing and media redistribution terms first, then push a version tag such as `v0.1.0`. No store integrations.
+
+## Preview scope
+
+* Test on copies. File edits remux through FFmpeg. Some containers cannot store the requested metadata or artwork. Undo keeps the last batch in SQLite with adjacent .bak files for tag edits. Older backups need manual cleanup. No undo guarantee across external edits or interrupted operations.
+* Android uses the system picker with filesystem paths and app-specific external Music for downloads. Scoped storage can block custom paths, sidecars and edits. There is no persistent document-tree adapter. Android project opening depends on the URI handler.
+* Crossfade uses two players. Zero fade queues the next eligible local track in mpv with gapless audio enabled. Transitions with shuffle, EQ, PCM or cloud preparation may have a gap. The audio-only mpv build lacks the FFmpeg EQ filters, so non-flat EQ renders a cached FLAC on opening a local track. Raw PCM and URLs bypass EQ. Desktop shortcuts are in-window. Windows SMTC, tray, Android widget, alarm and a separate sleep notification are pending.
+* Import pause interrupts the active process. Resume reruns checked entries and skips existing downloads. Retry with the same link. Live site restrictions, metadata embedding, subtitles and some formats depend on the installed tools. No browser cookie extraction or JS runtime bundling on Windows.
+* Lyrics use FFmpeg-exposed tags, sidecars and LRCLIB. Binary synced tags and captions are not fully decoded. Mashup preview renders a temporary WAV before playback. Cleanup offers a subset of the requested heuristics and templates. Duplicate handling hides extras. The automatic display recipe is named Auto.
+* SQLite records are loaded into memory. Large library performance, background operation, every audio format and provider interoperability require device testing. See SYNC_FORMAT.md for transfer limits. English only. CSV matching, custom smart rules, full localization, custom shortcuts and log export remain pending.
