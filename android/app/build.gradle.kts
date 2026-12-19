@@ -30,6 +30,8 @@ android {
     }
 
     packaging.jniLibs.useLegacyPackaging = true
+    // Embedded Python and FFmpeg archives are extracted by the Android bridge.
+    packaging.jniLibs.keepDebugSymbols.add("**/*.zip.so")
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
@@ -53,3 +55,4 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
 }
+
