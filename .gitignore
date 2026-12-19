@@ -1,0 +1,14 @@
+.sdk/
+.dart_tool/
+.flutter-plugins*
+.idea/
+*.iml
+build/
+desktop.ini
+android/local.properties
+android/.gradle/
+android/.kotlin/
+android/key.properties
+*.jks
+windows/flutter/ephemeral/
+*.log
