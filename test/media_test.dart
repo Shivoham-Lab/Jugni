@@ -122,6 +122,21 @@ void main() {
         await ready;
         await player.stop();
       }
+      final deck = Deck(store, player: player);
+      deck.bind(player);
+      await store.put('settings', {'volume': 0});
+      await deck.load([ids.last, ids.first]);
+      expect(deck.error, isNull);
+      expect(deck.title(deck.id), 'Test tone');
+      await Future<void>.delayed(const Duration(seconds: 4));
+      expect(deck.id, ids.first);
+      expect(store.keys('play:'), hasLength(2));
+      await deck.pause();
+      await applyChanges(store, {
+        ids.last: {'title': 'Display only'},
+      }, false);
+      expect(deck.title(ids.last), 'Display only');
+      expect((await inspect(input, root.path))['title'], 'Test tone');
     },
     skip:
         !Platform.isWindows ||
