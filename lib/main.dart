@@ -1,0 +1,698 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'package:audio_service/audio_service.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart' as mk;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'core.dart';
+import 'edit.dart';
+import 'envelope.dart';
+import 'media.dart';
+import 'importer.dart';
+import 'player.dart';
+import 'store.dart';
+import 'sync.dart';
+part 'library.dart';
+part 'tools.dart';
+part 'settings.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  mk.MediaKit.ensureInitialized();
+  final db = Store();
+  await db.open();
+  final deck = Deck(db);
+  if (Platform.isAndroid)
+    await AudioService.init(
+      builder: () => deck,
+      config: const AudioServiceConfig(
+        androidNotificationChannelId: 'com.shivohamlabs.jugni.play',
+        androidNotificationChannelName: 'Playback',
+        androidNotificationOngoing: true,
+      ),
+    );
+  await deck.init();
+  runApp(ChangeNotifierProvider.value(value: deck, child: const Jugni()));
+}
+
+const colors = [0xffff956c, 0xff84dcc6, 0xffb3a2ff, 0xfff0c85a, 0xff83bcff];
+
+class Jugni extends StatelessWidget {
+  const Jugni({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final prefs = context.select<Deck, RowData>((d) => d.db.prefs);
+    final mode = prefs['theme'] ?? 'Dark';
+    ThemeData theme(bool dark) {
+      final scheme = ColorScheme.fromSeed(
+        seedColor: Color(prefs['color'] ?? colors.first),
+        brightness: dark ? Brightness.dark : Brightness.light,
+      );
+      return ThemeData(
+        colorScheme: scheme,
+        scaffoldBackgroundColor: mode == 'AMOLED'
+            ? Colors.black
+            : dark
+            ? const Color(0xff141416)
+            : const Color(0xfffaf8f6),
+        useMaterial3: true,
+        inputDecorationTheme: const InputDecorationTheme(
+          border: OutlineInputBorder(),
+          isDense: true,
+        ),
+      );
+    }
+
+    return MaterialApp(
+      title: appName,
+      debugShowCheckedModeBanner: false,
+      theme: theme(false),
+      darkTheme: theme(true),
+      themeMode: mode == 'System'
+          ? ThemeMode.system
+          : mode == 'Light'
+          ? ThemeMode.light
+          : ThemeMode.dark,
+      home: const Home(),
+    );
+  }
+}
+
+class Home extends StatefulWidget {
+  const Home({super.key});
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+const pages = [
+  'Library',
+  'Playlists',
+  'Import',
+  'Hassle Free',
+  'Mashup Studio',
+  'Settings',
+  'Now playing',
+  'Queue',
+  'Lyrics',
+  'Equalizer',
+  'Statistics',
+];
+const icons = [
+  Icons.library_music_outlined,
+  Icons.queue_music,
+  Icons.download_rounded,
+  Icons.auto_fix_high_outlined,
+  Icons.graphic_eq,
+  Icons.settings_outlined,
+  Icons.album,
+  Icons.queue_music,
+  Icons.lyrics_outlined,
+  Icons.tune,
+  Icons.bar_chart,
+];
+
+class _HomeState extends State<Home> {
+  late final Deck d = context.read<Deck>();
+  Store get db => d.db;
+  RowData get prefs => db.prefs;
+  late final Importer importer = Importer(db, update);
+  int page = 0;
+  String view = 'Songs',
+      query = '',
+      message = '',
+      group = '',
+      activeList = '',
+      download = '';
+  bool scanning = false, syncing = false;
+  final search = TextEditingController(),
+      link = TextEditingController(),
+      focus = FocusNode();
+  final watching = <String, StreamSubscription<FileSystemEvent>>{};
+  Timer? periodic, debounce;
+  final selected = <String>{};
+  final rules = <RowData>[], clips = <RowData>[];
+  final rule = <String, dynamic>{
+    'tool': actions.first,
+    'fields': <String>['title'],
+  };
+  double overlap = 3;
+  bool layer = false, disk = false;
+  mk.Player? preview;
+  mk.Player get previewPlayer => preview ??= mk.Player();
+  final lyricScroll = ScrollController();
+  String? lyricsKey;
+  int lastLine = -1;
+  ColorScheme get cs => Theme.of(context).colorScheme;
+  bool get wide => MediaQuery.sizeOf(context).width >= 820;
+  List<String> get folders => List<String>.from(db.local['folders'] ?? []);
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      d.prepareTrack = prepare;
+      run(() async {
+        download =
+            db.local['download'] ??
+            (Platform.isWindows
+                ? p.join(Platform.environment['USERPROFILE']!, 'Music')
+                : p.join((await getExternalStorageDirectory())!.path, 'Music'));
+        update();
+        if (folders.isNotEmpty) await scan();
+      });
+      if (db.local['updates'] != false)
+        run(() => importer.update(automatic: true));
+      if (db.local['sync'] == true) run(syncNow);
+      periodic = Timer.periodic(const Duration(minutes: 30), (_) {
+        if (db.local['sync'] == true) run(syncNow);
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final sub in watching.values) {
+      sub.cancel();
+    }
+    periodic?.cancel();
+    debounce?.cancel();
+    focus.dispose();
+    search.dispose();
+    link.dispose();
+    lyricScroll.dispose();
+    preview?.dispose();
+    super.dispose();
+  }
+
+  void update() {
+    if (mounted) setState(() {});
+  }
+
+  void say(String text) {
+    message = text;
+    update();
+  }
+
+  Future<void> run(Future<void> Function() job) async {
+    try {
+      await job();
+    } catch (e) {
+      say('$e');
+    } finally {
+      update();
+    }
+  }
+
+  Future<void> setting(String key, dynamic value, {bool local = false}) async {
+    await db.patch(local ? 'local' : 'settings', {key: value});
+    if (key == 'fade') await d.preload();
+    d.refresh();
+    update();
+  }
+
+  void go(int n) {
+    page = n;
+    message = '';
+    focus.unfocus();
+    if (n == 2 && db.local['notice'] != true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (await confirm(
+          'YouTube import (via yt-dlp)',
+          notice,
+          'I understand',
+        )) {
+          await setting('notice', true, local: true);
+        } else {
+          go(0);
+        }
+      });
+    }
+    if (n == 8) run(loadLyrics);
+    update();
+  }
+
+  Future<bool> confirm(
+    String title,
+    String text, [
+    String ok = 'Confirm',
+  ]) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(title),
+          content: SingleChildScrollView(child: Text(text)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(ok),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+  Future<RowData?> form(
+    String title,
+    RowData initial, {
+    int lines = 1,
+    String ok = 'Save',
+  }) async {
+    final values = {...initial};
+    return showDialog<RowData>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final entry in initial.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: TextFormField(
+                      initialValue: '${entry.value ?? ""}',
+                      maxLines: lines,
+                      obscureText: entry.key.contains('secret'),
+                      decoration: InputDecoration(labelText: entry.key),
+                      onChanged: (v) => values[entry.key] = v,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, values),
+            child: Text(ok),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<String?> ask(String title, [String initial = '']) async {
+    final result = await form(title, {'Name': initial});
+    final name = result?['Name']?.toString().trim();
+    return name == null || name.isEmpty ? null : name;
+  }
+
+  Widget icon(
+    IconData data,
+    String tip,
+    VoidCallback onTap, {
+    bool active = false,
+  }) => IconButton(
+    tooltip: tip,
+    onPressed: onTap,
+    icon: Icon(data, color: active ? cs.primary : null),
+  );
+  Widget button(String label, IconData data, VoidCallback fn) =>
+      FilledButton.tonalIcon(
+        onPressed: fn,
+        icon: Icon(data, size: 18),
+        label: Text(label),
+      );
+  Widget wrap(List<Widget> children) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: children,
+  );
+  Widget heading(String text) => Padding(
+    padding: const EdgeInsets.only(top: 22, bottom: 12),
+    child: Text(
+      text,
+      style: Theme.of(
+        context,
+      ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+    ),
+  );
+  Widget select(
+    String label,
+    List<String> options,
+    String value,
+    ValueChanged<String> change,
+  ) => PopupMenuButton<String>(
+    tooltip: label,
+    onSelected: change,
+    itemBuilder: (_) => [
+      for (final s in options)
+        CheckedPopupMenuItem(value: s, checked: s == value, child: Text(s)),
+    ],
+    child: Chip(
+      label: Text('$label  ·  $value'),
+      avatar: const Icon(Icons.expand_more, size: 17),
+    ),
+  );
+  Widget range(
+    String label,
+    num value,
+    num min,
+    num max,
+    ValueChanged<double> change, {
+    int? steps,
+  }) => Row(
+    children: [
+      SizedBox(width: 92, child: Text(label)),
+      Expanded(
+        child: Slider(
+          value: value.clamp(min, max).toDouble(),
+          min: min.toDouble(),
+          max: max.toDouble(),
+          divisions: steps ?? (max - min).round(),
+          onChanged: change,
+        ),
+      ),
+      SizedBox(
+        width: 52,
+        child: Text(value.toStringAsFixed(steps == null ? 0 : 1)),
+      ),
+    ],
+  );
+  Widget scroll(List<Widget> children) =>
+      ListView(padding: const EdgeInsets.only(bottom: 32), children: children);
+  int ifTick(Deck deck) =>
+      page == 6 || page == 8 ? Object.hash(deck.position, deck.remaining) : 0;
+  @override
+  Widget build(BuildContext context) {
+    context.select<Deck, Object>(
+      (deck) => (
+        deck.id,
+        deck.engine.state.playing,
+        deck.error,
+        deck.index,
+        deck.ids.length,
+        ifTick(deck),
+      ),
+    );
+    final active = d.engine.state.playing;
+    if (d.error != null) {
+      message = d.error!;
+      d.error = null;
+    }
+    final body = switch (page) {
+      0 => library(),
+      1 => playlists(),
+      2 => imports(),
+      3 => cleanup(),
+      4 => studio(),
+      5 => settings(),
+      6 => playing(),
+      7 => queueView(),
+      8 => words(),
+      9 => equalizer(),
+      _ => stats(),
+    };
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () {
+          go(0);
+          focus.requestFocus();
+        },
+        const SingleActivator(LogicalKeyboardKey.space): d.toggle,
+        const SingleActivator(LogicalKeyboardKey.mediaPlayPause): d.toggle,
+        const SingleActivator(LogicalKeyboardKey.mediaTrackNext): d.skipToNext,
+        const SingleActivator(LogicalKeyboardKey.mediaTrackPrevious):
+            d.skipToPrevious,
+        for (final key in [
+          LogicalKeyboardKey.arrowLeft,
+          LogicalKeyboardKey.arrowRight,
+        ])
+          SingleActivator(key): () => d.seek(
+            Duration(
+              seconds: max(
+                0,
+                d.position + (key == LogicalKeyboardKey.arrowLeft ? -10 : 10),
+              ),
+            ),
+          ),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          body: SafeArea(
+            child: Column(
+              children: [
+                Expanded(
+                  child: Row(
+                    children: [
+                      if (wide)
+                        Container(
+                          width: 211,
+                          padding: const EdgeInsets.all(15),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerLow,
+                          ),
+                          child: Column(
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  10,
+                                  18,
+                                  0,
+                                  38,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Image.asset(
+                                      'src/logo.png',
+                                      height: 38,
+                                      width: 38,
+                                      errorBuilder: (_, _, _) => Icon(
+                                        Icons.graphic_eq,
+                                        size: 38,
+                                        color: cs.primary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    const Text(
+                                      appName,
+                                      style: TextStyle(
+                                        fontSize: 24,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: -1,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Expanded(
+                                child: ListView(
+                                  children: [
+                                    for (final i in [0, 1, 2, 3, 4, 10]) nav(i),
+                                  ],
+                                ),
+                              ),
+                              nav(5),
+                            ],
+                          ),
+                        ),
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: wide ? 32 : 16,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SizedBox(height: 18),
+                              Row(
+                                children: [
+                                  if (page > 5)
+                                    icon(
+                                      Icons.arrow_back,
+                                      'Library',
+                                      () => go(0),
+                                    ),
+                                  Expanded(
+                                    child: Text(
+                                      pages[page],
+                                      style: TextStyle(
+                                        fontSize: wide ? 32 : 26,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: -1,
+                                      ),
+                                    ),
+                                  ),
+                                  if (page == 0) ...[
+                                    icon(
+                                      Icons.refresh,
+                                      'Rescan',
+                                      () => run(scan),
+                                    ),
+                                    button(
+                                      'Add folder',
+                                      Icons.create_new_folder_outlined,
+                                      () => run(addFolder),
+                                    ),
+                                  ],
+                                  if (!wide && page != 5)
+                                    icon(
+                                      Icons.settings_outlined,
+                                      'Settings',
+                                      () => go(5),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 14),
+                              if (message.isNotEmpty)
+                                Material(
+                                  color: cs.secondaryContainer,
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: ListTile(
+                                    title: Text(
+                                      message,
+                                      maxLines: 3,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    trailing: icon(
+                                      Icons.close,
+                                      'Dismiss',
+                                      () => say(''),
+                                    ),
+                                  ),
+                                ),
+                              Expanded(child: body),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (d.id != null)
+                  GestureDetector(
+                    onHorizontalDragEnd: (e) => e.primaryVelocity! < 0
+                        ? d.skipToNext()
+                        : d.skipToPrevious(),
+                    child: Material(
+                      color: cs.surfaceContainerHigh,
+                      child: Column(
+                        children: [
+                          ListenableBuilder(
+                            listenable: d,
+                            builder: (_, _) => LinearProgressIndicator(
+                              value: d.duration > 0
+                                  ? (d.position / d.duration).clamp(0, 1)
+                                  : 0,
+                              minHeight: 2,
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: ListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    onTap: () => go(6),
+                                    leading: art(d.id!, 46),
+                                    title: Text(
+                                      d.title(d.id),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    subtitle: Text(
+                                      d.artist(d.id),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                                if (wide) ...[
+                                  favorite(d.id!),
+                                  icon(
+                                    Icons.skip_previous,
+                                    'Previous',
+                                    d.skipToPrevious,
+                                  ),
+                                ],
+                                IconButton.filled(
+                                  tooltip: active ? 'Pause' : 'Play',
+                                  onPressed: d.toggle,
+                                  icon: Icon(
+                                    active ? Icons.pause : Icons.play_arrow,
+                                  ),
+                                ),
+                                icon(Icons.skip_next, 'Next', d.skipToNext),
+                                icon(Icons.queue_music, 'Queue', () => go(7)),
+                                if (wide) ...[
+                                  icon(
+                                    Icons.lyrics_outlined,
+                                    'Lyrics',
+                                    () => go(8),
+                                  ),
+                                  SizedBox(
+                                    width: 140,
+                                    child: Slider(
+                                      value: (prefs['volume'] ?? 85).toDouble(),
+                                      max: 100,
+                                      onChanged: (v) {
+                                        setting('volume', v);
+                                        d.volume();
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          bottomNavigationBar: wide
+              ? null
+              : NavigationBar(
+                  selectedIndex: page < 5 ? page : 0,
+                  labelBehavior:
+                      NavigationDestinationLabelBehavior.onlyShowSelected,
+                  onDestinationSelected: go,
+                  destinations: [
+                    for (var i = 0; i < 5; i++)
+                      NavigationDestination(
+                        icon: Icon(icons[i]),
+                        label: pages[i],
+                      ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget nav(int i) => Material(
+    color: Colors.transparent,
+    child: ListTile(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      selected: i == page,
+      selectedTileColor: cs.primaryContainer,
+      leading: Icon(icons[i]),
+      title: Text(pages[i]),
+      onTap: () => go(i),
+    ),
+  );
+}

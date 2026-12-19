@@ -1,0 +1,364 @@
+part of 'main.dart';
+
+extension _Settings on _HomeState {
+  Widget choice(String label, String key, List<String> options) => select(
+    label,
+    options,
+    '${prefs[key] ?? options.first}',
+    (v) => setting(key, v),
+  );
+  Widget toggle(
+    String text,
+    String key, {
+    bool initial = false,
+    bool local = false,
+  }) => SwitchListTile(
+    title: Text(text),
+    value: (local ? db.local : prefs)[key] ?? initial,
+    onChanged: (v) => run(() async {
+      await setting(key, v, local: local);
+      if (key == 'gain') await d.filters();
+    }),
+  );
+  Future<void> syncNow() async {
+    if (syncing) return;
+    syncing = true;
+    say('Syncing…');
+    try {
+      await Remote(await credentials()).sync(db);
+      say('Synced');
+      d.refresh();
+    } finally {
+      syncing = false;
+      update();
+    }
+  }
+
+  Future<void> setup(String type) async {
+    final saved = await credentials();
+    final values = await form('$type · Test connection', {
+      'Endpoint': saved['Endpoint'] ?? 'https://',
+      if (type == 'S3') ...{
+        'Bucket': saved['Bucket'] ?? '',
+        'Region': saved['Region'] ?? 'us-east-1',
+      },
+      passphraseLabel: saved[passphraseLabel] ?? '',
+      'Prefix': saved['Prefix'] ?? 'jugni',
+      'Username / access key': saved['Username / access key'] ?? '',
+      'Password / secret key': saved['Password / secret key'] ?? '',
+    }, ok: 'Test connection');
+    if (values == null) return;
+    values['type'] = type;
+    await Remote(values).test();
+    await vault.write(key: 'connection', value: jsonEncode(values));
+    await setting('sync', true, local: true);
+    say('Connected');
+  }
+
+  Widget settings() => scroll([
+    heading('Library'),
+    wrap([
+      button('Add folder', Icons.add, () => run(addFolder)),
+      button('Statistics', Icons.bar_chart, () => go(10)),
+      button('Equalizer', Icons.tune, () => go(9)),
+    ]),
+    for (final dir in folders)
+      ListTile(
+        title: Text(dir),
+        trailing: icon(
+          Icons.remove_circle_outline,
+          'Stop scanning',
+          () => run(() async {
+            await watching.remove(dir)?.cancel();
+            await setting('folders', folders..remove(dir), local: true);
+          }),
+        ),
+      ),
+    ListTile(
+      title: const Text('Download folder'),
+      subtitle: Text(download),
+      trailing: const Icon(Icons.folder_open),
+      onTap: () => run(() async {
+        final path = await FilePicker.platform.getDirectoryPath();
+        if (path != null) {
+          download = path;
+          await setting('download', path, local: true);
+        }
+      }),
+    ),
+    heading('Appearance'),
+    wrap([
+      choice('Theme', 'theme', ['Dark', 'Light', 'AMOLED', 'System']),
+      choice('Artist', 'artist', ['Tag', 'Folder', 'Hidden']),
+      for (final c in colors)
+        IconButton(
+          tooltip: 'Accent',
+          onPressed: () => setting('color', c),
+          icon: Icon(Icons.circle, color: Color(c)),
+        ),
+    ]),
+    toggle('Show filenames', 'filename'),
+    toggle('Restore playback', 'resume', initial: true),
+    toggle('ReplayGain', 'gain'),
+    toggle('Look up lyrics on LRCLIB', 'online', initial: true),
+    range(
+      'Crossfade',
+      prefs['fade'] ?? 0,
+      0,
+      12,
+      (v) => setting('fade', v.round()),
+    ),
+    heading('YouTube import (via yt-dlp)'),
+    toggle('Clean titles', 'clean', initial: true),
+    toggle('Playlist subfolders', 'subfolder', initial: true),
+    toggle('Also save YouTube captions as .srt if available', 'captions'),
+    toggle('Check for updates daily', 'updates', local: true, initial: true),
+    wrap([
+      choice('Filename', 'template', ['Automatic', 'Artist - Title', 'Title']),
+      choice('Fragments', 'fragments', ['2', '1', '4', '8']),
+      choice('Retries', 'retries', ['3', '5', '10']),
+      button(
+        'Rate limit',
+        Icons.speed,
+        () => run(() async {
+          final r = await form('Bandwidth', {
+            'Limit (e.g. 1M, blank for none)': prefs['limit'] ?? '',
+          });
+          if (r != null) await setting('limit', r.values.first);
+        }),
+      ),
+      button(
+        db.local['cookies'] == null ? 'Cookies file' : 'Forget cookies',
+        Icons.cookie_outlined,
+        () => run(() async {
+          await setting(
+            'cookies',
+            db.local['cookies'] != null
+                ? null
+                : (await FilePicker.platform.pickFiles())?.files.single.path,
+            local: true,
+          );
+        }),
+      ),
+      button('Update yt-dlp', Icons.update, () => run(() => importer.update())),
+      Text(db.local['version'] ?? 'Bundled'),
+    ]),
+    heading('Self-hosted sync'),
+    const Text(
+      'Create a private bucket with read/write keys or an existing WebDAV folder with an app password. Use HTTPS. Leave the encryption secret blank for plaintext, or use a long passphrase on all devices. Keep a copy. Changing encryption requires a new prefix.',
+    ),
+    wrap([
+      for (final type in ['S3', 'WebDAV'])
+        button(type, Icons.cloud_outlined, () => run(() => setup(type))),
+      button('Sync now', Icons.sync, () => run(syncNow)),
+    ]),
+    toggle('Sync at launch and every 30 minutes', 'sync', local: true),
+    Text('Last sync · ${db.local["lastSync"] ?? "Never"}'),
+    for (final dir in folders)
+      CheckboxListTile(
+        title: Text('Upload $dir'),
+        value: (db.local['mirror'] ?? []).contains(dir),
+        onChanged: (v) {
+          final list = List<String>.from(db.local['mirror'] ?? []);
+          v == true ? list.add(dir) : list.remove(dir);
+          setting('mirror', list, local: true);
+        },
+      ),
+    Text(
+      'Cloud audio · ${(db.keys("cloud:").fold<int>(0, (n, k) => n + ((db.data[k]!["size"] ?? 0) as int)) / 1048576).toStringAsFixed(1)} MB',
+    ),
+    heading('Backup'),
+    wrap([
+      button(
+        'Export data',
+        Icons.save_alt,
+        () => run(() async {
+          final dir = await FilePicker.platform.getDirectoryPath();
+          if (dir == null) return;
+          final out = File(
+            p.join(dir, 'jugni-${DateTime.now().millisecondsSinceEpoch}.json'),
+          );
+          await out.writeAsString(jsonEncode(db.export(backup: true)));
+          say(out.path);
+        }),
+      ),
+      button(
+        'Restore',
+        Icons.restore,
+        () => run(() async {
+          final path =
+              (await FilePicker.platform.pickFiles())?.files.single.path;
+          if (path != null &&
+              await confirm(
+                'Restore trusted backup?',
+                'Overwrites matching records and local paths.',
+              ))
+            await db.merge(
+              jsonDecode(await File(path).readAsString()),
+              backup: true,
+            );
+        }),
+      ),
+    ]),
+    heading('About $appName'),
+    ListTile(
+      leading: Image.asset('src/shivoham-lab/Logo.png', width: 46),
+      title: const Text('Made by Shivoham Labs'),
+      subtitle: const Text('FFmpeg · media_kit · LRCLIB · yt-dlp'),
+      onTap: () => launchUrl(Uri.parse('https://github.com/yt-dlp/yt-dlp')),
+    ),
+    const Text(notice),
+    button(
+      'Open-source licenses',
+      Icons.description_outlined,
+      () => showLicensePage(context: context, applicationName: appName),
+    ),
+  ]);
+  Widget equalizer() {
+    final eq = List<num>.from(prefs['eq'] ?? presets['Flat']!);
+    void set(String key, dynamic v) => run(() async {
+      await setting(key, v);
+      await d.preload();
+    });
+    return scroll([
+      const Text(
+        'EQ applies when a local track opens. Processing may take a few seconds.',
+      ),
+      if (d.id != null)
+        button(
+          'Apply to current song',
+          Icons.equalizer,
+          () => d.open(
+            d.index,
+            start: d.engine.state.playing,
+            offset: d.position,
+          ),
+        ),
+      wrap([
+        select(
+          'Preset',
+          [...presets.keys, if (prefs['custom'] != null) 'Custom'],
+          'Choose',
+          (v) => set('eq', presets[v] ?? prefs['custom']),
+        ),
+        button('Save custom', Icons.save, () => setting('custom', eq)),
+      ]),
+      for (final k in ['pre', 'bass', 'treble'])
+        range(
+          k == 'pre' ? 'Preamp' : k,
+          prefs[k] ?? 0,
+          -12,
+          12,
+          (v) => set(k, v),
+        ),
+      for (var i = 0; i < bands.length; i++)
+        range('${bands[i]} Hz', eq[i], -12, 12, (v) {
+          eq[i] = v;
+          set('eq', eq);
+        }),
+    ]);
+  }
+
+  Future<void> cacheWords(String id) async {
+    if (db.data['words:$id'] != null) return;
+    final text = await lyrics(d.song(id), prefs['online'] != false);
+    if (text.isNotEmpty) await db.put('words:$id', {'text': text});
+  }
+
+  Future<void> loadLyrics() async {
+    final id = d.id;
+    if (id == null) return;
+    lyricsKey = id;
+    lastLine = -1;
+    await cacheWords(id);
+  }
+
+  Widget words() {
+    final id = d.id;
+    if (id == null) return const Text('Choose a song');
+    if (lyricsKey != id)
+      WidgetsBinding.instance.addPostFrameCallback((_) => run(loadLyrics));
+    final String text = db.data['words:$id']?['text'] ?? '';
+    final lines = text.split('\n');
+    final regex = RegExp(r'^\[(\d+):([\d.]+)\]');
+    final times = lines.map((s) {
+      final m = regex.firstMatch(s);
+      return m == null
+          ? null
+          : int.parse(m[1]!) * 60 + (double.tryParse(m[2]!) ?? 0);
+    }).toList();
+    final current = times.lastIndexWhere((t) => t != null && t <= d.position);
+    if (current >= 0 && current != lastLine) {
+      lastLine = current;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (lyricScroll.hasClients)
+          lyricScroll.animateTo(
+            (current * 66 - 120)
+                .clamp(0, lyricScroll.position.maxScrollExtent)
+                .toDouble(),
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOut,
+          );
+      });
+    }
+    return Column(
+      children: [
+        wrap([
+          button(
+            'Edit',
+            Icons.edit,
+            () => run(() async {
+              final r = await form('Lyrics', {'Lyrics': text}, lines: 10);
+              if (r != null) await db.put('words:$id', {'text': r['Lyrics']});
+            }),
+          ),
+          button(
+            'Save LRC',
+            Icons.save,
+            () => run(() async {
+              final file = File(p.setExtension(d.song(id)['path'], '.lrc'));
+              if (!await file.exists() ||
+                  await confirm('Overwrite?', file.path))
+                await file.writeAsString(text);
+            }),
+          ),
+          button(
+            'Embed',
+            Icons.album,
+            () => run(() async {
+              if (await confirm('Write lyrics to file?', text))
+                await applyChanges(db, {
+                  id: {'lyrics': text},
+                }, true);
+            }),
+          ),
+        ]),
+        if (text.isEmpty) heading('No lyrics yet'),
+        Expanded(
+          child: ListView.builder(
+            controller: lyricScroll,
+            itemCount: lines.length,
+            itemExtent: current < 0 ? null : 66,
+            itemBuilder: (_, i) => ListTile(
+              selected: current == i,
+              title: Text(
+                lines[i].replaceFirst(regex, ''),
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: i == current
+                      ? FontWeight.bold
+                      : FontWeight.normal,
+                ),
+              ),
+              onTap: times[i] == null
+                  ? null
+                  : () => d.seek(
+                      Duration(milliseconds: (times[i]! * 1000).round()),
+                    ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
