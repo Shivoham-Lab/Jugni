@@ -9,6 +9,7 @@ import 'package:jugni/store.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   final dll = File('build/native/libmpv/libmpv-2.dll');
   test(
     'Windows FFmpeg metadata, render, waveform and muted libmpv decode',
@@ -122,6 +123,7 @@ void main() {
         await ready;
         await player.stop();
       }
+      await store.put('local', {'tray': false});
       final deck = Deck(store, player: player);
       deck.bind(player);
       await store.put('settings', {'volume': 0});

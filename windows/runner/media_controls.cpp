@@ -1,0 +1,123 @@
+#include "media_controls.h"
+#include <SystemMediaTransportControlsInterop.h>
+#include "resource.h"
+
+using namespace winrt::Windows::Media;
+namespace {
+constexpr UINT kTray = WM_APP + 137;
+constexpr UINT kCommand = WM_APP + 138;
+enum Action { ShowPlayer = 1, Previous, Toggle, Next, Quit, Play, Pause };
+}
+
+MediaControls::MediaControls(HWND parent, flutter::BinaryMessenger* messenger)
+    : window_(parent), channel_(messenger, "jugni/desktop",
+                                &flutter::StandardMethodCodec::GetInstance()) {
+  tray_.cbSize = sizeof(tray_);
+  tray_.hWnd = parent;
+  tray_.uID = 1;
+  tray_.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+  tray_.uCallbackMessage = kTray;
+  tray_.hIcon = LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_APP_ICON));
+  wcscpy_s(tray_.szTip, L"Jugni");
+  const bool tray_ready = Shell_NotifyIconW(NIM_ADD, &tray_) != FALSE;
+
+  try {
+    auto factory = winrt::get_activation_factory<SystemMediaTransportControls,
+                                                ISystemMediaTransportControlsInterop>();
+    winrt::check_hresult(factory->GetForWindow(
+        parent, winrt::guid_of<SystemMediaTransportControls>(),
+        winrt::put_abi(controls_)));
+    controls_.IsPlayEnabled(true);
+    controls_.IsPauseEnabled(true);
+    controls_.IsNextEnabled(true);
+    controls_.IsPreviousEnabled(true);
+    token_ = controls_.ButtonPressed([parent](auto const&, auto const& args) {
+      using Button = SystemMediaTransportControlsButton;
+      switch (args.Button()) {
+        case Button::Play: PostMessage(parent, kCommand, Play, 0); break;
+        case Button::Pause: PostMessage(parent, kCommand, Pause, 0); break;
+        case Button::Next: PostMessage(parent, kCommand, Next, 0); break;
+        case Button::Previous: PostMessage(parent, kCommand, Previous, 0); break;
+        default: break;
+      }
+    });
+  } catch (const winrt::hresult_error&) {
+    controls_ = nullptr;  // Some Windows editions lack media integration.
+  }
+  channel_.SetMethodCallHandler([this, tray_ready](const auto& call, auto result) {
+    using List = flutter::EncodableList;
+    if (call.method_name() != "state" || !call.arguments()) {
+      result->NotImplemented();
+      return;
+    }
+    const auto& values = std::get<List>(*call.arguments());
+    hide_on_close_ = tray_ready && std::get<bool>(values.at(0));
+    if (controls_) {
+      try {
+        const auto title = winrt::to_hstring(std::get<std::string>(values.at(1)));
+        controls_.IsEnabled(!title.empty());
+        auto updater = controls_.DisplayUpdater();
+        updater.Type(MediaPlaybackType::Music);
+        updater.MusicProperties().Title(title);
+        updater.MusicProperties().Artist(winrt::to_hstring(std::get<std::string>(values.at(2))));
+        updater.Update();
+        controls_.PlaybackStatus(std::get<bool>(values.at(3))
+            ? MediaPlaybackStatus::Playing : MediaPlaybackStatus::Paused);
+      } catch (const winrt::hresult_error&) {
+        OutputDebugStringW(L"Jugni: media overlay unavailable");
+      }
+    }
+    result->Success();
+  });
+}
+
+MediaControls::~MediaControls() {
+  channel_.SetMethodCallHandler(nullptr);
+  if (controls_ && token_.value) controls_.ButtonPressed(token_);
+  Shell_NotifyIconW(NIM_DELETE, &tray_);
+}
+
+bool MediaControls::Handle(UINT message, WPARAM command, LPARAM detail) {
+  if (message == WM_CLOSE && hide_on_close_) {
+    ShowWindow(window_, SW_HIDE);
+    return true;
+  }
+  if (message == kTray) {
+    if (detail == WM_LBUTTONUP) {
+      command = ShowPlayer;
+    } else if (detail == WM_RBUTTONUP) {
+      POINT point{};
+      GetCursorPos(&point);
+      HMENU menu = CreatePopupMenu();
+      AppendMenuW(menu, MF_STRING, ShowPlayer, L"Open Jugni");
+      AppendMenuW(menu, MF_STRING, Previous, L"Previous");
+      AppendMenuW(menu, MF_STRING, Toggle, L"Play / Pause");
+      AppendMenuW(menu, MF_STRING, Next, L"Next");
+      AppendMenuW(menu, MF_STRING, Quit, L"Quit");
+      SetForegroundWindow(window_);
+      command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                               point.x, point.y, 0, window_, nullptr);
+      DestroyMenu(menu);
+    } else {
+      return true;
+    }
+  } else if (message != kCommand) {
+    return false;
+  }
+  switch (command) {
+    case ShowPlayer:
+      ShowWindow(window_, SW_RESTORE);
+      SetForegroundWindow(window_);
+      break;
+    case Previous: channel_.InvokeMethod("previous", nullptr); break;
+    case Toggle: channel_.InvokeMethod("toggle", nullptr); break;
+    case Next: channel_.InvokeMethod("next", nullptr); break;
+    case Play: channel_.InvokeMethod("play", nullptr); break;
+    case Pause: channel_.InvokeMethod("pause", nullptr); break;
+    case Quit:
+      hide_on_close_ = false;
+      PostMessage(window_, WM_CLOSE, 0, 0);
+      break;
+  }
+  return true;
+}
