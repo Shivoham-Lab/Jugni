@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
 import 'core.dart';
@@ -112,7 +113,41 @@ class Deck extends BaseAudioHandler with ChangeNotifier {
     refresh();
   }
 
+  static const desktop = MethodChannel('jugni/desktop');
+  Future<void> updateWindows() async {
+    if (!Platform.isWindows) return;
+    try {
+      await desktop.invokeMethod<void>('state', [
+        db.local['tray'] == true,
+        id == null ? '' : title(id),
+        id == null ? '' : artist(id),
+        engine.state.playing,
+      ]);
+    } on MissingPluginException {
+      // Native test runners have no desktop shell.
+    } on PlatformException catch (e) {
+      fail(e);
+    }
+  }
+
   Future<void> init() async {
+    if (Platform.isWindows) {
+      desktop.setMethodCallHandler((call) async {
+        switch (call.method) {
+          case 'play':
+            await play();
+          case 'pause':
+            await pause();
+          case 'toggle':
+            toggle();
+          case 'next':
+            await skipToNext();
+          case 'previous':
+            await skipToPrevious();
+        }
+      });
+      await updateWindows();
+    }
     if (Platform.isAndroid) {
       session = await AudioSession.instance;
       await session!.configure(const AudioSessionConfiguration.music());
@@ -389,6 +424,7 @@ class Deck extends BaseAudioHandler with ChangeNotifier {
   }
 
   void publish() {
+    updateWindows();
     final active = engine.state.playing;
     playbackState.add(
       PlaybackState(

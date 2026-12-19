@@ -17,6 +17,7 @@ extension _Settings on _HomeState {
     value: (local ? db.local : prefs)[key] ?? initial,
     onChanged: (v) => run(() async {
       await setting(key, v, local: local);
+      if (key == 'tray') await d.updateWindows();
       if (key == 'gain') await d.filters();
     }),
   );
@@ -100,6 +101,7 @@ extension _Settings on _HomeState {
     toggle('Show filenames', 'filename'),
     toggle('Restore playback', 'resume', initial: true),
     toggle('ReplayGain', 'gain'),
+    if (Platform.isWindows) toggle('Close to system tray', 'tray', local: true),
     toggle('Look up lyrics on LRCLIB', 'online', initial: true),
     range(
       'Crossfade',
