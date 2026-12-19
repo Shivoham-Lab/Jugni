@@ -7,41 +7,107 @@ import 'package:sqflite/sqflite.dart' as mobile;
 import 'core.dart';
 
 class Store {
- late final Database db;
- late final String root,device;
- final data=<String,RowData>{};
- final records=<String,RowData>{};
- Future<void> open()async{
- root=(await getApplicationSupportDirectory()).path;
- if(Platform.isWindows)sqfliteFfiInit();
- db=await (Platform.isWindows?databaseFactoryFfi:mobile.databaseFactory).openDatabase('$root/jugni.db');
- await db.execute('CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, body TEXT NOT NULL)');
- for(final r in await db.query('items')){
- load(r['id'] as String,jsonDecode(r['body'] as String) as RowData);
- }
- device=data['local']?['device']??List.generate(16,(_)=>Random.secure().nextInt(256)).join('-');
- await patch('local',{'device':device});
- }
- void load(String id,RowData record){
- records[id]=record;
- if(record['value']==null){data.remove(id);}else{data[id]=record['value'];}
- }
- Future<void> put(String id,RowData? value,{RowData? remote})async{
- final row=remote??{'device':device,'ts':DateTime.now().microsecondsSinceEpoch,'value':value};
- final payload=jsonEncode(row);
- load(id,row);
- await db.insert('items',{'id':id,'body':payload},conflictAlgorithm:ConflictAlgorithm.replace);
- }
- Future<void> patch(String id,RowData values)=>put(id,{...?data[id],...values});
- Iterable<String> keys(String prefix)=>data.keys.where((id)=>id.startsWith(prefix));
- RowData get prefs=>data['settings']??{};
- RowData get local=>data['local']!;
- List<String> list(String key)=>List<String>.from(data[key]?['ids']??[]);
- Map<String,RowData> export({bool backup=false})=>Map.fromEntries(records.entries.where((e)=>backup||['settings','like','list','mix','edit','play','recipe','words','cloud'].contains(e.key.split(':').first)));
- Future<void> merge(RowData incoming,{bool backup=false})async{
- for(final e in incoming.entries){
- if(!backup&&!['settings','like','list','mix','edit','play','recipe','words','cloud'].contains(e.key.split(':').first))continue;
- if(backup||records[e.key]==null||newer(e.value,records[e.key]!))await put(e.key,null,remote:e.value);
- }
- }
+  late final Database db;
+  late final String root, device;
+  final data = <String, RowData>{};
+  final records = <String, RowData>{};
+  Future<void> open() async {
+    root = (await getApplicationSupportDirectory()).path;
+    if (Platform.isWindows) sqfliteFfiInit();
+    db =
+        await (Platform.isWindows ? databaseFactoryFfi : mobile.databaseFactory)
+            .openDatabase('$root/jugni.db');
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, body TEXT NOT NULL)',
+    );
+    for (final r in await db.query('items')) {
+      load(r['id'] as String, jsonDecode(r['body'] as String) as RowData);
+    }
+    device =
+        data['local']?['device'] ??
+        List.generate(16, (_) => Random.secure().nextInt(256)).join('-');
+    await patch('local', {'device': device});
+  }
+
+  void load(String id, RowData record) {
+    records[id] = record;
+    if (record['value'] == null) {
+      data.remove(id);
+    } else {
+      data[id] = record['value'];
+    }
+  }
+
+  Future<void> put(String id, RowData? value, {RowData? remote}) async {
+    final row =
+        remote ??
+        {
+          'device': device,
+          'ts': DateTime.now().microsecondsSinceEpoch,
+          'value': value,
+        };
+    final payload = jsonEncode(row);
+    final previous = records[id];
+    load(id, row);
+    try {
+      await db.insert('items', {
+        'id': id,
+        'body': payload,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    } catch (_) {
+      if (identical(records[id], row)) {
+        if (previous == null) {
+          records.remove(id);
+          data.remove(id);
+        } else {
+          load(id, previous);
+        }
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> patch(String id, RowData values) =>
+      put(id, {...?data[id], ...values});
+  Iterable<String> keys(String prefix) =>
+      data.keys.where((id) => id.startsWith(prefix));
+  RowData get prefs => data['settings'] ?? {};
+  RowData get local => data['local']!;
+  List<String> list(String key) => List<String>.from(data[key]?['ids'] ?? []);
+  Map<String, RowData> export({bool backup = false}) => Map.fromEntries(
+    records.entries.where(
+      (e) =>
+          backup ||
+          [
+            'settings',
+            'like',
+            'list',
+            'mix',
+            'edit',
+            'play',
+            'recipe',
+            'words',
+            'cloud',
+          ].contains(e.key.split(':').first),
+    ),
+  );
+  Future<void> merge(RowData incoming, {bool backup = false}) async {
+    for (final e in incoming.entries) {
+      if (!backup &&
+          ![
+            'settings',
+            'like',
+            'list',
+            'mix',
+            'edit',
+            'play',
+            'recipe',
+            'words',
+            'cloud',
+          ].contains(e.key.split(':').first))
+        continue;
+      if (backup || records[e.key] == null || newer(e.value, records[e.key]!))
+        await put(e.key, null, remote: e.value);
+    }
+  }
 }

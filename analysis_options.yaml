@@ -1,6 +1,10 @@
 include: package:flutter_lints/flutter.yaml
 analyzer:
-  exclude: [.sdk/**, build/**]
+  exclude:
+    - .sdk/**
+    - build/**
+    - android/**
+    - windows/**
   language:
     strict-raw-types: false
 linter:
