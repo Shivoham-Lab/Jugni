@@ -1,6 +1,7 @@
 #include "media_controls.h"
 #include <SystemMediaTransportControlsInterop.h>
 #include "resource.h"
+#include <winrt/Windows.Networking.Connectivity.h>
 
 using namespace winrt::Windows::Media;
 namespace {
@@ -19,9 +20,10 @@ MediaControls::MediaControls(HWND parent, flutter::BinaryMessenger* messenger)
   tray_.uCallbackMessage = kTray;
   tray_.hIcon = LoadIcon(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDI_APP_ICON));
   wcscpy_s(tray_.szTip, L"Jugni");
-  const bool tray_ready = Shell_NotifyIconW(NIM_ADD, &tray_) != FALSE;
+  const bool tray_ready = parent && Shell_NotifyIconW(NIM_ADD, &tray_) != FALSE;
 
   try {
+    if (parent) {
     auto factory = winrt::get_activation_factory<SystemMediaTransportControls,
                                                 ISystemMediaTransportControlsInterop>();
     winrt::check_hresult(factory->GetForWindow(
@@ -41,10 +43,22 @@ MediaControls::MediaControls(HWND parent, flutter::BinaryMessenger* messenger)
         default: break;
       }
     });
+    }
   } catch (const winrt::hresult_error&) {
     controls_ = nullptr;  // Some Windows editions lack media integration.
   }
   channel_.SetMethodCallHandler([this, tray_ready](const auto& call, auto result) {
+    if (call.method_name() == "conditions") {
+      SYSTEM_POWER_STATUS power{};
+      bool plugged = GetSystemPowerStatus(&power) && power.ACLineStatus == 1;
+      bool wifi = false;
+      try {
+        auto profile = winrt::Windows::Networking::Connectivity::NetworkInformation::GetInternetConnectionProfile();
+        wifi = profile && profile.IsWlanConnectionProfile();
+      } catch (const winrt::hresult_error&) {}
+      result->Success(flutter::EncodableValue((wifi ? 1 : 0) | (plugged ? 2 : 0)));
+      return;
+    }
     if (call.method_name() == "drag") {
       ReleaseCapture();
       PostMessage(window_, WM_NCLBUTTONDOWN, HTCAPTION, GetMessagePos());

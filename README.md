@@ -4,6 +4,9 @@ A local-first Flutter music player for Windows and Android by Shivoham Labs. Dev
 
 ## Get started
 
+* Open **Settings → Keyboard shortcuts** and choose an action. Press a key combination, then save. Shortcuts work while Jugni has focus, including with a hardware keyboard on Android. Each device keeps its bindings. **Reset all** restores the defaults.
+* Open **Playlists → Smart playlist** to combine rules. For example, match all of **Favorite → yes** and **Plays → at most → 3**, sort by **Days since added** ascending and set a limit of 25. The preview shows the current match count. **Edit rules** changes the live list. Duplicate or export to keep a snapshot. Sync sends the rules, so devices with different libraries can show different results.
+
 * Windows — extract the complete ZIP from GitHub Releases and launch jugni.exe alongside its DLLs and data directory. Install the x64 Visual C++ redistributable if required.
 * Android — choose the APK matching your CPU (usually arm64-v8a). Allow installation from the browser or file manager you used, open the APK, then revoke that installation permission. Development builds may require uninstalling a build signed with another key. Back up first.
 * Select **Add folder** to index your music. Playback and local data work without a cloud account. In Settings you can disable automatic yt-dlp updates and online lyrics. Self-hosted sync is opt-in. Use a private, dedicated location and review [the format](docs/SYNC_FORMAT.md) first.

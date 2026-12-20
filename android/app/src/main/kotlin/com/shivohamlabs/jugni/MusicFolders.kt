@@ -90,18 +90,7 @@ class MusicFolders(private val activity: Activity, private val channel: MethodCh
                     "tags" -> tags(uri)
                     "release" -> resolver.releasePersistableUriPermission(uri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION).let { null }
-                    "stage" -> {
-                        val file = File.createTempFile("jugni-eq-", ".audio", activity.cacheDir)
-                        try {
-                            checkNotNull(resolver.openInputStream(uri)).use { input ->
-                                file.outputStream().use { input.copyTo(it) }
-                            }
-                            file.path
-                        } catch (e: Exception) {
-                            file.delete()
-                            throw e
-                        }
-                    }
+                    "stage" -> stageDocument(activity, uri.toString())
                     else -> return@thread activity.runOnUiThread { result.notImplemented() }
                 }
                 activity.runOnUiThread { result.success(value) }

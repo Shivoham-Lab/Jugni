@@ -29,6 +29,14 @@ class DownloadService : Service() {
 class MainActivity : AudioServiceActivity() {
     private lateinit var library: MusicFolders
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Android can drop a non-printing first key before the player receives focus.
+        if (hasFocus && currentFocus == null) {
+            findViewById<android.view.View>(FLUTTER_VIEW_ID)?.requestFocus()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         if (::library.isInitialized) library.startWatching()
@@ -46,12 +54,21 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
+        SyncJob.openingPlayer()
         super.configureFlutterEngine(engine)
         val folders = MethodChannel(engine.dartExecutor.binaryMessenger, "jugni/folders")
         library = MusicFolders(this, folders)
         folders.setMethodCallHandler(library)
         val channel = MethodChannel(engine.dartExecutor.binaryMessenger,"jugni/tools")
         channel.setMethodCallHandler { call, result ->
+            if (call.method == "conditions") {
+                result.success(SyncJob.conditions(this))
+                return@setMethodCallHandler
+            }
+            if (call.method == "schedule") {
+                result.success(SyncJob.schedule(this, call.arguments == true))
+                return@setMethodCallHandler
+            }
             thread {
                 val service = Intent(this,DownloadService::class.java)
                 val args = call.argument<List<String>>("args") ?: emptyList()

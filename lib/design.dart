@@ -279,7 +279,6 @@ extension _Design on _HomeState {
   );
   Widget compactPlayer() => CallbackShortcuts(
     bindings: {
-      const SingleActivator(LogicalKeyboardKey.space): d.toggle,
       const SingleActivator(LogicalKeyboardKey.escape): d.toggleCompact,
     },
     child: Focus(

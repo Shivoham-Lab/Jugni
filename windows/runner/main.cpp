@@ -21,6 +21,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
+  const bool sync = command_line_arguments.size() == 1 &&
+                    command_line_arguments[0] == "--scheduled-sync";
+  // Keep the handle until process exit. The active player owns its own timer.
+  HANDLE guard = CreateMutexW(nullptr, FALSE, L"Local\\JugniPlayerActive");
+  if (sync && (!guard || GetLastError() == ERROR_ALREADY_EXISTS)) return 0;
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 

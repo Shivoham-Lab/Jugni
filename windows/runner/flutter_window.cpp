@@ -26,6 +26,10 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  if (wcsstr(GetCommandLineW(), L"--scheduled-sync")) {
+    media_ = std::make_unique<MediaControls>(nullptr, flutter_controller_->engine()->messenger());
+    return true;
+  }
   media_ = std::make_unique<MediaControls>(GetHandle(), flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 

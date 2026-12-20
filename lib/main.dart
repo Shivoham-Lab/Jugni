@@ -20,13 +20,17 @@ import 'importer.dart';
 import 'player.dart';
 import 'store.dart';
 import 'sync.dart';
+import 'smart.dart';
+part 'controls.dart';
 part 'library.dart';
 part 'design.dart';
 part 'tools.dart';
 part 'settings.dart';
 part 'appearance.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
+  if (Platform.isWindows && args.contains('--scheduled-sync'))
+    return backgroundSync();
   WidgetsFlutterBinding.ensureInitialized();
   mk.MediaKit.ensureInitialized();
   final db = Store();
@@ -44,6 +48,41 @@ Future<void> main() async {
     );
   await deck.init();
   runApp(ChangeNotifierProvider.value(value: deck, child: const Jugni()));
+}
+
+Future<bool> meetsConditions(RowData local) async {
+  if (local['wifi'] != true && local['power'] != true) return true;
+  return canSchedule(
+    local,
+    await (Platform.isWindows ? Deck.desktop : native).invokeMethod<int>(
+          'conditions',
+        ) ??
+        0,
+  );
+}
+
+@pragma('vm:entry-point')
+Future<void> backgroundSync() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  var code = 0;
+  try {
+    final store = Store();
+    await store.open();
+    try {
+      if (store.local['backgroundSync'] == true &&
+          store.local['sync'] == true &&
+          await meetsConditions(store.local)) {
+        final config = await credentials();
+        if (config.isNotEmpty) await Remote(config).sync(store);
+      }
+    } finally {
+      await store.db.close();
+    }
+  } catch (_) {
+    code = 1;
+  }
+  if (Platform.isWindows) exit(code);
+  await native.invokeMethod<void>('finished');
 }
 
 const colors = [
@@ -182,6 +221,7 @@ class _HomeState extends State<Home> {
     if (mounted && folders.isNotEmpty) run(() => scan(automatic: true));
   });
   Timer? periodic;
+  late final shortcutHandler = handleShortcut;
   final selected = <String>{};
   final rules = <RowData>[], clips = <RowData>[];
   final rule = <String, dynamic>{
@@ -201,6 +241,7 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
+    FocusManager.instance.addEarlyKeyEventHandler(shortcutHandler);
     view = prefs['startView'] ?? 'Songs';
     if (Platform.isAndroid) {
       musicFolders.setMethodCallHandler((call) async {
@@ -224,15 +265,26 @@ class _HomeState extends State<Home> {
       });
       if (db.local['updates'] != false)
         run(() => importer.update(automatic: true));
-      if (db.local['sync'] == true) run(syncNow);
+      // Force-stop removes Android jobs. Restore the user's opt-in on launch.
+      if (Platform.isAndroid &&
+          db.local['sync'] == true &&
+          db.local['backgroundSync'] == true) {
+        run(() async {
+          if (await native.invokeMethod<bool>('schedule', true) != true) {
+            say('Unable to restore background sync');
+          }
+        });
+      }
+      if (db.local['sync'] == true) run(scheduledSync);
       periodic = Timer.periodic(const Duration(minutes: 30), (_) {
-        if (db.local['sync'] == true) run(syncNow);
+        if (db.local['sync'] == true) run(scheduledSync);
       });
     });
   }
 
   @override
   void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(shortcutHandler);
     if (Platform.isAndroid) musicFolders.setMethodCallHandler(null);
     watching.dispose();
     periodic?.cancel();
@@ -475,318 +527,291 @@ class _HomeState extends State<Home> {
       9 => equalizer(),
       _ => stats(),
     };
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () {
-          go(0);
-          focus.requestFocus();
-        },
-        const SingleActivator(LogicalKeyboardKey.space): d.toggle,
-        const SingleActivator(LogicalKeyboardKey.mediaPlayPause): d.toggle,
-        const SingleActivator(LogicalKeyboardKey.mediaTrackNext): d.skipToNext,
-        const SingleActivator(LogicalKeyboardKey.mediaTrackPrevious):
-            d.skipToPrevious,
-        for (final key in [
-          LogicalKeyboardKey.arrowLeft,
-          LogicalKeyboardKey.arrowRight,
-        ])
-          SingleActivator(key): () => d.seek(
-            Duration(
-              seconds: max(
-                0,
-                d.position + (key == LogicalKeyboardKey.arrowLeft ? -10 : 10),
-              ),
-            ),
-          ),
-      },
-      child: Focus(
-        autofocus: true,
-        child: Scaffold(
-          body: SafeArea(
-            child: Column(
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      if (wide)
-                        Container(
-                          width: 222,
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                cs.primary.withValues(alpha: .11),
-                                cs.surfaceContainerLow,
-                              ],
-                            ),
+    return Focus(
+      autofocus: true,
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    if (wide)
+                      Container(
+                        width: 222,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              cs.primary.withValues(alpha: .11),
+                              cs.surfaceContainerLow,
+                            ],
                           ),
-                          child: SafeArea(
-                            child: ListView(
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    10,
-                                    22,
-                                    0,
-                                    18,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      brand(48),
-                                      const SizedBox(width: 12),
-                                      const Flexible(
-                                        child: FittedBox(
-                                          child: Text(
-                                            appName,
-                                            style: TextStyle(
-                                              fontSize: 29,
-                                              letterSpacing: -1,
-                                              fontWeight: FontWeight.w900,
-                                            ),
+                        ),
+                        child: SafeArea(
+                          child: ListView(
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  10,
+                                  22,
+                                  0,
+                                  18,
+                                ),
+                                child: Row(
+                                  children: [
+                                    brand(48),
+                                    const SizedBox(width: 12),
+                                    const Flexible(
+                                      child: FittedBox(
+                                        child: Text(
+                                          appName,
+                                          style: TextStyle(
+                                            fontSize: 29,
+                                            letterSpacing: -1,
+                                            fontWeight: FontWeight.w900,
                                           ),
                                         ),
                                       ),
-                                    ],
-                                  ),
+                                    ),
+                                  ],
                                 ),
-                                railLabel('COLLECTION'),
-                                nav(0),
-                                nav(1),
-                                nav(10),
-                                railLabel('TOOLS'),
-                                nav(2),
-                                nav(3),
-                                nav(4),
-                                railLabel('PLAYER'),
-                                nav(9),
-                                if (Platform.isWindows)
-                                  ListTile(
-                                    leading: const Icon(
-                                      Icons.picture_in_picture_alt_rounded,
-                                    ),
-                                    title: const Text('Mini player'),
-                                    onTap: d.toggleCompact,
-                                  ),
-                                nav(5),
-                              ],
-                            ),
-                          ),
-                        ),
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: wide ? 32 : 16,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const SizedBox(height: 18),
-                              Row(
-                                children: [
-                                  if (!wide && page == 0) ...[
-                                    brand(34),
-                                    const SizedBox(width: 8),
-                                  ],
-                                  if (page > 5)
-                                    icon(
-                                      Icons.arrow_back,
-                                      'Library',
-                                      () => go(0),
-                                    ),
-                                  Expanded(
-                                    child: Text(
-                                      pages[page],
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: wide ? 32 : 23,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: -1,
-                                      ),
-                                    ),
-                                  ),
-                                  if (page == 0) ...[
-                                    icon(
-                                      Icons.refresh,
-                                      'Rescan',
-                                      () => run(scan),
-                                    ),
-                                    if (wide)
-                                      button(
-                                        'Add folder',
-                                        Icons.create_new_folder_outlined,
-                                        () => run(addFolder),
-                                      )
-                                    else if (Platform.isAndroid)
-                                      icon(
-                                        Icons.create_new_folder_outlined,
-                                        'Add folder',
-                                        () => run(addFolder),
-                                      ),
-                                  ],
-                                  if (!wide && Platform.isWindows)
-                                    icon(
-                                      Icons.picture_in_picture_alt_rounded,
-                                      'Mini player',
-                                      d.toggleCompact,
-                                    ),
-                                  if (!wide && page != 5)
-                                    icon(
-                                      Icons.settings_outlined,
-                                      'Settings',
-                                      () => go(5),
-                                    ),
-                                ],
                               ),
-                              const SizedBox(height: 14),
-                              if (message.isNotEmpty)
-                                Material(
-                                  color: cs.secondaryContainer,
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: ListTile(
-                                    title: Text(
-                                      message,
-                                      maxLines: 3,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    trailing: icon(
-                                      Icons.close,
-                                      'Dismiss',
-                                      () => say(''),
-                                    ),
+                              railLabel('COLLECTION'),
+                              nav(0),
+                              nav(1),
+                              nav(10),
+                              railLabel('TOOLS'),
+                              nav(2),
+                              nav(3),
+                              nav(4),
+                              railLabel('PLAYER'),
+                              nav(9),
+                              if (Platform.isWindows)
+                                ListTile(
+                                  leading: const Icon(
+                                    Icons.picture_in_picture_alt_rounded,
                                   ),
+                                  title: const Text('Mini player'),
+                                  onTap: d.toggleCompact,
                                 ),
-                              Expanded(child: body),
+                              nav(5),
                             ],
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                if (d.id != null)
-                  GestureDetector(
-                    onHorizontalDragEnd: (e) => e.primaryVelocity! < 0
-                        ? d.skipToNext()
-                        : d.skipToPrevious(),
-                    child: Material(
-                      color: cs.surfaceContainerHigh,
-                      child: Column(
-                        children: [
-                          ListenableBuilder(
-                            listenable: d,
-                            builder: (_, _) => LinearProgressIndicator(
-                              value: d.duration > 0
-                                  ? (d.position / d.duration).clamp(0, 1)
-                                  : 0,
-                              minHeight: 2,
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            child: Row(
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: wide ? 32 : 16,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(height: 18),
+                            Row(
                               children: [
+                                if (!wide && page == 0) ...[
+                                  brand(34),
+                                  const SizedBox(width: 8),
+                                ],
+                                if (page > 5)
+                                  icon(
+                                    Icons.arrow_back,
+                                    'Library',
+                                    () => go(0),
+                                  ),
                                 Expanded(
-                                  child: ListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    onTap: () => go(6),
-                                    leading: art(d.id!, 46),
-                                    title: Text(
-                                      d.title(d.id),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    subtitle: Text(
-                                      d.artist(d.id),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                  child: Text(
+                                    pages[page],
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: wide ? 32 : 23,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -1,
                                     ),
                                   ),
                                 ),
-                                if (wide) ...[
-                                  if (Platform.isWindows)
+                                if (page == 0) ...[
+                                  icon(
+                                    Icons.refresh,
+                                    'Rescan',
+                                    () => run(scan),
+                                  ),
+                                  if (wide)
+                                    button(
+                                      'Add folder',
+                                      Icons.create_new_folder_outlined,
+                                      () => run(addFolder),
+                                    )
+                                  else if (Platform.isAndroid)
                                     icon(
-                                      Icons.picture_in_picture_alt_rounded,
-                                      "Mini player",
-                                      d.toggleCompact,
+                                      Icons.create_new_folder_outlined,
+                                      'Add folder',
+                                      () => run(addFolder),
                                     ),
-                                  favorite(d.id!),
-                                  icon(
-                                    Icons.skip_previous,
-                                    'Previous',
-                                    d.skipToPrevious,
-                                  ),
                                 ],
-                                IconButton.filled(
-                                  tooltip: active ? 'Pause' : 'Play',
-                                  onPressed: d.toggle,
-                                  icon: Icon(
-                                    active ? Icons.pause : Icons.play_arrow,
-                                  ),
-                                ),
-                                icon(Icons.skip_next, 'Next', d.skipToNext),
-                                icon(Icons.queue_music, 'Queue', () => go(7)),
-                                if (wide) ...[
+                                if (!wide && Platform.isWindows)
                                   icon(
-                                    Icons.lyrics_outlined,
-                                    'Lyrics',
-                                    () => go(8),
+                                    Icons.picture_in_picture_alt_rounded,
+                                    'Mini player',
+                                    d.toggleCompact,
                                   ),
+                                if (!wide && page != 5)
                                   icon(
-                                    d.muted
-                                        ? Icons.volume_off
-                                        : Icons.volume_up,
-                                    d.muted ? 'Unmute' : 'Mute',
-                                    () {
-                                      d.muted = !d.muted;
-                                      d.volume();
-                                      update();
-                                    },
+                                    Icons.settings_outlined,
+                                    'Settings',
+                                    () => go(5),
                                   ),
-                                  SizedBox(
-                                    width: 116,
-                                    child: Slider(
-                                      value: (prefs['volume'] ?? 85).toDouble(),
-                                      max: 100,
-                                      onChanged: (v) {
-                                        d.muted = false;
-                                        setting('volume', v);
-                                        d.volume();
-                                      },
-                                    ),
-                                  ),
-                                ],
                               ],
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 14),
+                            if (message.isNotEmpty)
+                              Material(
+                                color: cs.secondaryContainer,
+                                borderRadius: BorderRadius.circular(12),
+                                child: ListTile(
+                                  title: Text(
+                                    message,
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  trailing: icon(
+                                    Icons.close,
+                                    'Dismiss',
+                                    () => say(''),
+                                  ),
+                                ),
+                              ),
+                            Expanded(child: body),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-              ],
-            ),
-          ),
-          bottomNavigationBar: wide
-              ? null
-              : NavigationBar(
-                  selectedIndex: page < 5 ? page : 0,
-                  labelBehavior:
-                      NavigationDestinationLabelBehavior.onlyShowSelected,
-                  onDestinationSelected: go,
-                  destinations: [
-                    for (var i = 0; i < 5; i++)
-                      NavigationDestination(
-                        icon: Icon(icons[i]),
-                        label: pages[i],
-                      ),
                   ],
                 ),
+              ),
+              if (d.id != null)
+                GestureDetector(
+                  onHorizontalDragEnd: (e) => e.primaryVelocity! < 0
+                      ? d.skipToNext()
+                      : d.skipToPrevious(),
+                  child: Material(
+                    color: cs.surfaceContainerHigh,
+                    child: Column(
+                      children: [
+                        ListenableBuilder(
+                          listenable: d,
+                          builder: (_, _) => LinearProgressIndicator(
+                            value: d.duration > 0
+                                ? (d.position / d.duration).clamp(0, 1)
+                                : 0,
+                            minHeight: 2,
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  onTap: () => go(6),
+                                  leading: art(d.id!, 46),
+                                  title: Text(
+                                    d.title(d.id),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  subtitle: Text(
+                                    d.artist(d.id),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                              if (wide) ...[
+                                if (Platform.isWindows)
+                                  icon(
+                                    Icons.picture_in_picture_alt_rounded,
+                                    "Mini player",
+                                    d.toggleCompact,
+                                  ),
+                                favorite(d.id!),
+                                icon(
+                                  Icons.skip_previous,
+                                  'Previous',
+                                  d.skipToPrevious,
+                                ),
+                              ],
+                              IconButton.filled(
+                                tooltip: active ? 'Pause' : 'Play',
+                                onPressed: d.toggle,
+                                icon: Icon(
+                                  active ? Icons.pause : Icons.play_arrow,
+                                ),
+                              ),
+                              icon(Icons.skip_next, 'Next', d.skipToNext),
+                              icon(Icons.queue_music, 'Queue', () => go(7)),
+                              if (wide) ...[
+                                icon(
+                                  Icons.lyrics_outlined,
+                                  'Lyrics',
+                                  () => go(8),
+                                ),
+                                icon(
+                                  d.muted ? Icons.volume_off : Icons.volume_up,
+                                  d.muted ? 'Unmute' : 'Mute',
+                                  () {
+                                    d.muted = !d.muted;
+                                    d.volume();
+                                    update();
+                                  },
+                                ),
+                                SizedBox(
+                                  width: 116,
+                                  child: Slider(
+                                    value: (prefs['volume'] ?? 85).toDouble(),
+                                    max: 100,
+                                    onChanged: (v) {
+                                      d.muted = false;
+                                      setting('volume', v);
+                                      d.volume();
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
+        bottomNavigationBar: wide
+            ? null
+            : NavigationBar(
+                selectedIndex: page < 5 ? page : 0,
+                labelBehavior:
+                    NavigationDestinationLabelBehavior.onlyShowSelected,
+                onDestinationSelected: go,
+                destinations: [
+                  for (var i = 0; i < 5; i++)
+                    NavigationDestination(
+                      icon: Icon(icons[i]),
+                      label: pages[i],
+                    ),
+                ],
+              ),
       ),
     );
   }
