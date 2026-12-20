@@ -7,29 +7,60 @@ extension _Library on _HomeState {
         ...db.keys('cloud:').map((k) => k.substring(6)),
       }.where((id) {
         final s = d.song(id);
-        return s['hidden'] != true &&
+        return !(s['tree'] != null && s['missing'] == true) &&
+            s['hidden'] != true &&
             s['project'] != true &&
             s['error'] == null;
       }).toList();
   Future<void> addFolder() async {
-    if (Platform.isAndroid) {
-      await [
-        Permission.audio,
-        Permission.storage,
-        Permission.notification,
-      ].request();
-    }
-    final dir = await FilePicker.platform.getDirectoryPath();
+    final dir = Platform.isAndroid
+        ? await musicFolders.invokeMethod<String>('pick')
+        : await FilePicker.platform.getDirectoryPath();
     if (dir == null) return;
-    await setting('folders', {...folders, dir}.toList(), local: true);
+    final updated = {...folders, dir};
+    if (Platform.isAndroid) {
+      final doc = Uri.parse(dir).pathSegments.last;
+      if (doc.startsWith('primary:'))
+        updated.remove('/storage/emulated/0/${folderLabel(dir)}');
+      view = 'Songs';
+      group = query = '';
+      search.clear();
+    }
+    await setting('folders', updated.toList(), local: true);
     await scan();
   }
 
   Future<void> scan() async {
-    if (scanning) return;
+    if (scanning) {
+      scanAgain = true;
+      return;
+    }
     scanning = true;
+    final warnings = <String>[];
     try {
       for (final dir in folders) {
+        if (Platform.isAndroid) {
+          try {
+            if (dir.startsWith('content://')) {
+              if (await scanTree(dir, db, say) == 0)
+                warnings.add('No audio found in ${folderLabel(dir)}.');
+            } else {
+              await scanFolder(dir, db, say);
+              if (!songs.any(
+                (id) => p.isWithin(dir, d.song(id)['path'] ?? ''),
+              )) {
+                warnings.add(
+                  'Choose $dir again with Add folder to refresh access.',
+                );
+              }
+            }
+          } catch (_) {
+            warnings.add(
+              'Could not read ${folderLabel(dir)}. Use Add folder to grant access again.',
+            );
+          }
+          continue;
+        }
         await scanFolder(dir, db, say);
         if (Platform.isWindows && !watching.containsKey(dir)) {
           watching[dir] = Directory(dir).watch(recursive: true).listen((_) {
@@ -38,10 +69,14 @@ extension _Library on _HomeState {
           }, onError: (Object e) => say('$e'));
         }
       }
-      say('${songs.length} tracks indexed');
+      say(['${songs.length} tracks indexed', ...warnings].join(' · '));
     } finally {
       scanning = false;
       update();
+      if (scanAgain && mounted) {
+        scanAgain = false;
+        await scan();
+      }
     }
   }
 
@@ -128,6 +163,7 @@ extension _Library on _HomeState {
         view == 'Songs' &&
         query.isEmpty &&
         prefs['banner'] != false &&
+        !(Platform.isAndroid && d.id != null && !wide) &&
         MediaQuery.sizeOf(context).height > 660 &&
         MediaQuery.viewInsetsOf(context).bottom == 0;
     final grouped = {
@@ -179,13 +215,13 @@ extension _Library on _HomeState {
           s['title'],
           s['artist'],
           s['album'],
-          s['path'],
+          s['display'] ?? s['path'],
           s['lyrics'],
           db.data['words:$i']?['text'],
         ].join(' ').toLowerCase().contains(query.toLowerCase());
       });
     String category(String id) => key == 'path'
-        ? p.dirname(d.song(id)['path'])
+        ? p.dirname(d.song(id)['display'] ?? d.song(id)['path'])
         : d.song(id)[key] ?? 'Unknown';
     final groups = key == null
         ? <String>[]
@@ -280,7 +316,9 @@ extension _Library on _HomeState {
           Expanded(
             child: ListView(
               children: [
-                if (folders.isEmpty && query.isEmpty && view == 'Songs') ...[
+                if ((folders.isEmpty || Platform.isAndroid) &&
+                    query.isEmpty &&
+                    view == 'Songs') ...[
                   libraryBanner(ids),
                   heading('Start exploring'),
                   shortcuts(),

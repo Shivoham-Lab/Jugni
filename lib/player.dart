@@ -36,11 +36,19 @@ String filterChain(RowData prefs) {
 
 // media_kit's compact libmpv omits FFmpeg EQ filters. Render only non-flat
 // local tracks with the full CLI, retaining a bounded cache for replay.
-Future<String> equalizedFile(String path, RowData prefs, String root) async {
+Future<String> equalizedFile(
+  String path,
+  RowData prefs,
+  String root, {
+  int? documentModified,
+}) async {
   final chain = filterChain(prefs);
   if (chain.isEmpty || ext(path) == 'pcm' || path.startsWith('http'))
     return path;
-  final modified = (await File(path).lastModified()).millisecondsSinceEpoch;
+  final document = path.startsWith('content://');
+  final modified = document
+      ? documentModified ?? 0
+      : (await File(path).lastModified()).millisecondsSinceEpoch;
   final dir = await Directory(p.join(root, 'eq')).create(recursive: true);
   final out = p.join(dir.path, '${identity("$path-$modified-$chain")}.flac');
   if (await File(out).exists()) return out;
@@ -88,7 +96,7 @@ class Deck extends BaseAudioHandler with ChangeNotifier {
   };
   String title(String? key) {
     final s = song(key);
-    final file = stemSafe(s['path'] ?? 'Missing track');
+    final file = stemSafe(s['display'] ?? s['path'] ?? 'Missing track');
     return db.prefs['filename'] == true || '${s["title"] ?? ""}'.isEmpty
         ? file
         : s['title'];
@@ -99,7 +107,7 @@ class Deck extends BaseAudioHandler with ChangeNotifier {
     final s = song(key);
     return switch (db.prefs['artist']) {
       'Hidden' => '',
-      'Folder' => p.basename(p.dirname(s['path'] ?? '')),
+      'Folder' => p.basename(p.dirname(s['display'] ?? s['path'] ?? '')),
       _ => s['artist'] ?? 'Unknown artist',
     };
   }
@@ -371,7 +379,12 @@ class Deck extends BaseAudioHandler with ChangeNotifier {
           await platform.setProperty('demuxer-rawaudio-${e.key}', e.value);
         }
       }
-      final source = await equalizedFile(s['path'], db.prefs, db.root);
+      final source = await equalizedFile(
+        s['path'],
+        db.prefs,
+        db.root,
+        documentModified: s['modified'],
+      );
       await engine.open(
         Media(source, start: offset == 0 ? null : Duration(seconds: offset)),
         play: start,

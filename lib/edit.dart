@@ -24,7 +24,7 @@ const actions = [
   'Rename',
 ];
 RowData transform(RowData s, RowData rule) {
-  final file = stem(s['path']);
+  final file = stem(s['display'] ?? s['path']);
   final String title = s['title'] ?? file, artist = s['artist'] ?? '';
   final String find = rule['find'] ?? '', value = rule['value'] ?? '';
   final operation = rule['tool'];
@@ -67,7 +67,7 @@ RowData transform(RowData s, RowData rule) {
         '^${RegExp.escape(pattern).replaceAll("%artist%", "(?<artist>.+?)").replaceAll("%title%", "(?<title>.+)").replaceAll("%track%", r"(?<track>\d+)")}${r"$"}',
       );
       final m = regex.firstMatch(file);
-      final folder = p.dirname(s['path']);
+      final folder = p.dirname(s['display'] ?? s['path']);
       final result = <String, dynamic>{
         'title': clean(file),
         'artist': p.basename(p.dirname(folder)),
@@ -129,6 +129,11 @@ Future<void> applyChanges(
     final edit = store.data['edit:$id'];
     final log = <String, dynamic>{'id': id, 'edit': edit, 'before': before};
     if (disk) {
+      if (before['tree'] != null) {
+        throw Exception(
+          'This Android folder is read-only. Use display changes instead.',
+        );
+      }
       if (before['url'] == true ||
           before['missing'] == true ||
           before['project'] == true)

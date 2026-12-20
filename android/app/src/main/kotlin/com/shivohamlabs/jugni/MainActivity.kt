@@ -27,8 +27,18 @@ class DownloadService : Service() {
     }
 }
 class MainActivity : AudioServiceActivity() {
+    private val library by lazy { MusicFolders(this) }
+
+    @Deprecated("Required by the Flutter activity result bridge")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == MusicFolders.PICK) library.picked(resultCode, data)
+    }
+
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        MethodChannel(engine.dartExecutor.binaryMessenger, "jugni/folders")
+            .setMethodCallHandler(library)
         val channel = MethodChannel(engine.dartExecutor.binaryMessenger,"jugni/tools")
         channel.setMethodCallHandler { call, result ->
             thread {

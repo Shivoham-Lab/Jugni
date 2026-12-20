@@ -172,7 +172,7 @@ class _HomeState extends State<Home> {
       group = '',
       activeList = '',
       download = '';
-  bool scanning = false, syncing = false;
+  bool scanning = false, scanAgain = false, syncing = false;
   final search = TextEditingController(),
       link = TextEditingController(),
       focus = FocusNode();
@@ -606,6 +606,12 @@ class _HomeState extends State<Home> {
                                       button(
                                         'Add folder',
                                         Icons.create_new_folder_outlined,
+                                        () => run(addFolder),
+                                      )
+                                    else if (Platform.isAndroid)
+                                      icon(
+                                        Icons.create_new_folder_outlined,
+                                        'Add folder',
                                         () => run(addFolder),
                                       ),
                                   ],

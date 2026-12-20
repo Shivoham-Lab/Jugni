@@ -66,13 +66,21 @@ extension _Settings on _HomeState {
     ]),
     for (final dir in folders)
       ListTile(
-        title: Text(dir),
+        title: Text(folderLabel(dir)),
         trailing: icon(
           Icons.remove_circle_outline,
           'Stop scanning',
           () => run(() async {
             await watching.remove(dir)?.cancel();
             await setting('folders', folders..remove(dir), local: true);
+            if (dir.startsWith('content://')) {
+              for (final id in db.keys('song:').toList()) {
+                if (db.data[id]?['tree'] == dir) {
+                  await db.patch(id, {'missing': true});
+                }
+              }
+              await musicFolders.invokeMethod<void>('release', dir);
+            }
           }),
         ),
       ),
@@ -189,7 +197,7 @@ extension _Settings on _HomeState {
     ]),
     toggle('Sync at launch and every 30 minutes', 'sync', local: true),
     Text('Last sync · ${db.local["lastSync"] ?? "Never"}'),
-    for (final dir in folders)
+    for (final dir in folders.where((dir) => !dir.startsWith('content://')))
       CheckboxListTile(
         title: Text('Upload $dir'),
         value: (db.local['mirror'] ?? []).contains(dir),
