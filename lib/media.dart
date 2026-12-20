@@ -9,17 +9,105 @@ import 'core.dart';
 import 'store.dart';
 
 const native = MethodChannel('jugni/tools');
+const musicFolders = MethodChannel('jugni/folders');
+
+String folderLabel(String path) => path.startsWith('content://')
+    ? Uri.parse(path).pathSegments.last.split(':').last
+    : path;
+
+// A document URI is an access grant, not a filesystem path. Keep it intact
+// for media_kit and use a separate human-readable path for browsing.
+Future<int> scanTree(
+  String tree,
+  Store store,
+  void Function(String) status,
+) async {
+  final files = await musicFolders.invokeListMethod<dynamic>('list', tree);
+  if (files == null) throw Exception('Folder unavailable');
+  final known = <String, String>{};
+  final stale = <String>{};
+  for (final id in store.keys('song:')) {
+    final row = store.data[id]!;
+    known[row['document'] ?? row['path']] = id;
+    if (row['tree'] == tree) stale.add(id);
+  }
+  final extensions = audio.split(' ').toSet()
+    ..addAll(['oga', 'mka', 'aifc', 'amr', '3ga', 'mid', 'midi']);
+  var count = 0;
+  for (final item in files) {
+    final file = Map<String, dynamic>.from(item as Map);
+    final String display = file['display'],
+        uri = file['path'],
+        doc = file['document'];
+    if (['m3u', 'm3u8', 'pls'].contains(ext(display)) ||
+        (!extensions.contains(ext(display)) &&
+            !file['mime'].toString().startsWith('audio/')))
+      continue;
+    const primary = 'com.android.externalstorage.documents:primary:';
+    final legacy = doc.startsWith(primary)
+        ? '/storage/emulated/0/${doc.substring(primary.length)}'
+        : null;
+    final id = known[doc] ?? known[legacy] ?? 'song:${identity(doc)}';
+    stale.remove(id);
+    final old = store.data[id];
+    if (count++ % 20 == 0) status('Scanning $count · ${folderLabel(tree)}');
+    if (old != null &&
+        old['path'] == uri &&
+        old['modified'] == file['modified'] &&
+        old['size'] == file['size'] &&
+        old['error'] == null &&
+        old['missing'] != true)
+      continue;
+    Map<String, dynamic>? tags;
+    try {
+      tags = await musicFolders.invokeMapMethod<String, dynamic>('tags', uri);
+    } on PlatformException {
+      // Missing or unsupported tags must not hide playable audio.
+    }
+    await store.put(id, {
+      ...file,
+      'tree': tree,
+      'title': stem(display),
+      ...?tags,
+      'added': old?['added'] ?? DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+  for (final id in stale) {
+    if (store.data[id]?['missing'] != true)
+      await store.patch(id, {'missing': true});
+  }
+  return count;
+}
+
 const _testBin = String.fromEnvironment('JUGNI_TEST_BIN');
 final bin = _testBin.isEmpty
     ? p.dirname(Platform.resolvedExecutable)
     : p.absolute(_testBin);
 Future<String> ff(List<String> args, {bool probe = false}) async {
   final input = ['-nostdin', '-hide_banner', '-y', ...args];
-  if (Platform.isAndroid)
-    return (await native.invokeMethod<String>('ff', {
-      'args': input,
-      'probe': probe,
-    }))!;
+  if (Platform.isAndroid) {
+    // Only external FFmpeg jobs need a local file. Playback streams the URI.
+    final staged = <String, String>{};
+    try {
+      for (var i = 1; i < input.length; i++) {
+        final uri = input[i];
+        if (input[i - 1] == '-i' && uri.startsWith('content://')) {
+          input[i] = staged[uri] ??= (await musicFolders.invokeMethod<String>(
+            'stage',
+            uri,
+          ))!;
+        }
+      }
+      return (await native.invokeMethod<String>('ff', {
+        'args': input,
+        'probe': probe,
+      }))!;
+    } finally {
+      for (final path in staged.values) {
+        await File(path).delete();
+      }
+    }
+  }
   final r = await Process.run(
     p.join(bin, 'ffmpeg.exe'),
     input,

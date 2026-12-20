@@ -154,8 +154,13 @@ extension _Tools on _HomeState {
     data.removeWhere((key, value) => value == (song[key] ?? ''));
     if (data['cover'] == '') data['cover'] = null;
     if (data.isEmpty) return;
-    if (await confirm('Write tags to file?', diff(id, data), 'Write tags'))
-      await applyChanges(db, {id: data}, true);
+    final disk = song['tree'] == null;
+    if (await confirm(
+      disk ? 'Write tags to file?' : 'Update display in Jugni?',
+      diff(id, data),
+      disk ? 'Write tags' : 'Save',
+    ))
+      await applyChanges(db, {id: data}, disk);
   }
 
   String diff(String id, RowData patch) => [
