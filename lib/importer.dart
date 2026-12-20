@@ -20,6 +20,7 @@ class Importer {
   String status = '', name = '', source = '';
   List<RowData> rows = [];
   bool busy = false, paused = false, cancelled = false;
+  bool createPlaylist = true;
   Iterable<RowData> get selectedRows =>
       rows.where((r) => r['selected'] == true);
 
@@ -136,6 +137,7 @@ class Importer {
               as RowData;
       rows = preview(json);
       source = uri.toString();
+      createPlaylist = true;
       paused = cancelled = false;
       name = safe(json['title'] ?? 'Downloads');
       status = '${rows.length} tracks';
@@ -288,7 +290,7 @@ class Importer {
         changed();
       }
       // Keep missing positions for retries, but never make a one-file playlist.
-      if (available.length > 1) {
+      if (createPlaylist && available.length > 1) {
         for (final (i, id) in ids.indexed) {
           if (db.data[id] != null) continue;
           final entry = selected[i];

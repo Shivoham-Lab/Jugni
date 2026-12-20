@@ -52,6 +52,11 @@ void main() {
           ];
           importer.changed();
           await tester.pumpAndSettle();
+          final option = find.text('Create playlist');
+          expect(importer.createPlaylist, isTrue);
+          await tester.tap(option);
+          await tester.pumpAndSettle();
+          expect(importer.createPlaylist, isFalse);
           await tester.tap(find.text('Deselect all'));
           await tester.pumpAndSettle();
           expect(find.text('0 selected'), findsOneWidget);
@@ -69,9 +74,15 @@ void main() {
           await tester.tap(find.text('1. Video 1'));
           await tester.pumpAndSettle();
           expect(find.text('1 selected'), findsOneWidget);
+          expect(option, findsNothing);
           await tester.tap(find.text('Select all'));
           await tester.pumpAndSettle();
           expect(find.text('5 selected'), findsOneWidget);
+          expect(option, findsOneWidget);
+          expect(importer.createPlaylist, isFalse);
+          await tester.tap(option);
+          await tester.pumpAndSettle();
+          expect(importer.createPlaylist, isTrue);
         }
       }
       Future<void> reveal(Finder item) async {
