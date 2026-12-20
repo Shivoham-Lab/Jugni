@@ -19,7 +19,18 @@ class Importer {
   Process? task;
   String status = '', name = '', source = '';
   List<RowData> rows = [];
-  bool busy = false, paused = false, cancelled = false, multiple = false;
+  bool busy = false, paused = false, cancelled = false;
+  Iterable<RowData> get selectedRows =>
+      rows.where((r) => r['selected'] == true);
+
+  void selectAll(bool selected) {
+    if (busy) return;
+    for (final row in rows) {
+      row['selected'] = selected;
+    }
+    changed();
+  }
+
   RowData? current;
   String get exe {
     final update = p.join(db.root, 'yt-dlp.exe');
@@ -125,7 +136,7 @@ class Importer {
               as RowData;
       rows = preview(json);
       source = uri.toString();
-      multiple = json['entries'] != null;
+      paused = cancelled = false;
       name = safe(json['title'] ?? 'Downloads');
       status = '${rows.length} tracks';
     } finally {
@@ -149,46 +160,28 @@ class Importer {
     String root,
     Future<void> Function(String) added,
   ) async {
-    final selected = rows.where((e) => e['selected'] == true).toList();
+    final selected = selectedRows.toList();
     if (selected.isEmpty || busy) return;
     busy = true;
     paused = cancelled = false;
     changed();
     try {
       final prefs = db.prefs;
+      final multiple = selected.length > 1;
       final dir = await Directory(
         multiple && prefs['subfolder'] != false ? p.join(root, name) : root,
       ).create(recursive: true);
-      final ids = <String>[];
-      for (final entry in selected) {
-        final id =
-            'song:youtube-${entry["id"] ?? identity("$name-${entry["index"]}")}';
-        ids.add(id);
-        if (db.data[id] == null)
-          await db.put(id, {
-            'path': p.join(
-              dir.path,
-              '${entry["index"]} - ${safe(entry["title"] ?? "Unavailable")}.missing',
-            ),
-            'missing': true,
-            'title': entry['title'],
-          });
-      }
-      Future<void> persist() async {
-        await db.put('list:$name', {'ids': ids, 'url': source});
-        final file = File(p.join(dir.path, '$name.m3u8'));
-        final tmp = await File('${file.path}.tmp').writeAsString(
-          playlist([for (final id in ids) db.data[id]!], false),
-          flush: true,
-        );
-        await tmp.rename(file.path);
-      }
-
-      await persist();
+      final ids = [
+        for (final entry in selected)
+          'song:youtube-${entry["id"] ?? identity("$name-${entry["index"]}")}',
+      ];
+      final available = <String>{};
       for (var i = 0; i < ids.length && !paused && !cancelled; i++) {
         final id = ids[i], entry = selected[i];
         current = entry;
-        if (await File(db.data[id]!['path']).exists()) {
+        final existing = db.data[id]?['path'] as String?;
+        if (existing != null && await File(existing).exists()) {
+          available.add(id);
           entry.remove('error');
           entry['progress'] = 1.0;
           continue;
@@ -276,7 +269,7 @@ class Importer {
             'track': '${entry["index"]}',
             'downloaded': true,
           });
-          await persist();
+          available.add(id);
           entry['progress'] = 1.0;
           entry.remove('error');
           changed();
@@ -293,6 +286,28 @@ class Importer {
               : '$e · Try Update yt-dlp';
         }
         changed();
+      }
+      // Keep missing positions for retries, but never make a one-file playlist.
+      if (available.length > 1) {
+        for (final (i, id) in ids.indexed) {
+          if (db.data[id] != null) continue;
+          final entry = selected[i];
+          await db.put(id, {
+            'path': p.join(
+              dir.path,
+              '${entry["index"]} - ${safe(entry["title"] ?? "Unavailable")}.missing',
+            ),
+            'missing': true,
+            'title': entry['title'],
+          });
+        }
+        await db.put('list:$name', {'ids': ids, 'url': source});
+        final file = File(p.join(dir.path, '$name.m3u8'));
+        final tmp = await File('${file.path}.tmp').writeAsString(
+          playlist([for (final id in ids) db.data[id]!], false),
+          flush: true,
+        );
+        await tmp.rename(file.path);
       }
       status = paused
           ? 'Paused'

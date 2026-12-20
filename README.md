@@ -17,7 +17,7 @@ A local-first Flutter music player for Windows and Android by Shivoham Labs. Dev
 
 Browse local songs, projects, playlists, artists and albums. Search cached lyrics, favorite tracks, manage a queue, set a sleep timer, adjust speed and EQ, export M3U8 or PLS, and view listening history. **Hassle Free** previews metadata operations. Display changes are the default. Test disk edits on copies first. **Mashup Studio** creates non-destructive recipes and renders audio with FFmpeg.
 
-**YouTube import (via yt-dlp)** previews links, downloads checked items in sequence and maintains a playlist. You are responsible for complying with YouTube’s Terms of Service and applicable copyright laws. Only download content you have the right to download.
+**YouTube import (via yt-dlp)** previews links and downloads checked items in order. Use **Select all** or **Deselect all** to change the whole selection. A single track goes straight to the library. Jugni saves a playlist and an M3U8 file only when at least two distinct tracks are available. You are responsible for complying with YouTube’s Terms of Service and applicable copyright laws. Only download content you have the right to download.
 
 ## Screenshots
 
