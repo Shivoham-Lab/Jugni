@@ -13,7 +13,9 @@ Use a dedicated HTTPS endpoint and prefix (default `jugni`). WebDAV requires a p
 
 A null value is a persistent deletion marker. Higher timestamp wins per key. The lexicographically larger device ID wins a tie. Lists and settings each merge as one record. Other prefixes are play, mix, edit, recipe, words and cloud. The local song index, file paths used for scanning, queue, undo history, timers and connection options remain device-specific. Absolute paths in user-authored overrides may not resolve on another device.
 
-Scanned songs initially use SHA-256 of file bytes. Local edits retain the existing ID. Imported videos use a YouTube ID. A missing entry or URL may initially be identified by a path digest. Re-encoding, independent edits and different missing paths can prevent matching.
+For account creation and first sync, see [Cloud sync](../cloud_sync.md).
+
+Windows filesystem scans initially identify songs by SHA-256 of file bytes. Android document folders use a digest of the document authority and ID. Local edits retain the existing ID. Imported videos use a YouTube ID. A missing entry or URL may initially be identified by a path digest. Different scan methods, re-encoding, independent edits and different missing paths can prevent matching.
 
 A sync reads remote state, merges it, uploads changed audio from opted-in folders, then writes state with a conditional request when an ETag is available. A conflict requires another sync. Providers ignoring conditions can lose concurrent updates. File objects are named by SHA-256. The cloud record carries the hash, filename and metadata. Offline downloads are verified before registration. Removing a cached copy retains the remote object. Removing a mirror does not delete old cloud files.
 
