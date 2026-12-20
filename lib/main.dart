@@ -21,6 +21,7 @@ import 'player.dart';
 import 'store.dart';
 import 'sync.dart';
 part 'library.dart';
+part 'design.dart';
 part 'tools.dart';
 part 'settings.dart';
 
@@ -37,13 +38,24 @@ Future<void> main() async {
         androidNotificationChannelId: 'com.shivohamlabs.jugni.play',
         androidNotificationChannelName: 'Playback',
         androidNotificationOngoing: true,
+        androidNotificationIcon: 'drawable/ic_playback',
       ),
     );
   await deck.init();
   runApp(ChangeNotifierProvider.value(value: deck, child: const Jugni()));
 }
 
-const colors = [0xffff956c, 0xff84dcc6, 0xffb3a2ff, 0xfff0c85a, 0xff83bcff];
+const colors = [
+  0xffcc64ff,
+  0xffff5995,
+  0xffff956c,
+  0xff58dbff,
+  0xffa2e663,
+  0xff84dcc6,
+  0xffb3a2ff,
+  0xfff0c85a,
+  0xff83bcff,
+];
 
 class Jugni extends StatelessWidget {
   const Jugni({super.key});
@@ -61,9 +73,32 @@ class Jugni extends StatelessWidget {
         scaffoldBackgroundColor: mode == 'AMOLED'
             ? Colors.black
             : dark
-            ? const Color(0xff141416)
+            ? const Color(0xff100e17)
             : const Color(0xfffaf8f6),
         useMaterial3: true,
+        listTileTheme: ListTileThemeData(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          selectedTileColor: scheme.primary.withValues(alpha: .12),
+          titleTextStyle: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: scheme.onSurface,
+          ),
+        ),
+        navigationBarTheme: NavigationBarThemeData(
+          height: 68,
+          indicatorColor: scheme.primary.withValues(alpha: .20),
+          backgroundColor: scheme.surfaceContainerLow,
+        ),
+        chipTheme: ChipThemeData(
+          shape: const StadiumBorder(),
+          side: BorderSide.none,
+          backgroundColor: scheme.surfaceContainerHigh,
+          selectedColor: scheme.primaryContainer,
+        ),
+        sliderTheme: const SliderThemeData(trackHeight: 4),
         inputDecorationTheme: const InputDecorationTheme(
           border: OutlineInputBorder(),
           isDense: true,
@@ -156,6 +191,7 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
+    view = prefs['startView'] ?? 'Songs';
     WidgetsBinding.instance.addPostFrameCallback((_) {
       d.prepareTrack = prepare;
       run(() async {
@@ -394,6 +430,7 @@ class _HomeState extends State<Home> {
   Widget build(BuildContext context) {
     context.select<Deck, Object>(
       (deck) => (
+        deck.compact,
         deck.id,
         deck.engine.state.playing,
         deck.error,
@@ -407,6 +444,7 @@ class _HomeState extends State<Home> {
       message = d.error!;
       d.error = null;
     }
+    if (d.compact) return compactPlayer();
     final body = switch (page) {
       0 => library(),
       1 => playlists(),
@@ -455,53 +493,68 @@ class _HomeState extends State<Home> {
                     children: [
                       if (wide)
                         Container(
-                          width: 211,
-                          padding: const EdgeInsets.all(15),
+                          width: 222,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
                           decoration: BoxDecoration(
-                            color: cs.surfaceContainerLow,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                cs.primary.withValues(alpha: .11),
+                                cs.surfaceContainerLow,
+                              ],
+                            ),
                           ),
-                          child: Column(
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  10,
-                                  18,
-                                  0,
-                                  38,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Image.asset(
-                                      'src/logo.png',
-                                      height: 38,
-                                      width: 38,
-                                      errorBuilder: (_, _, _) => Icon(
-                                        Icons.graphic_eq,
-                                        size: 38,
-                                        color: cs.primary,
+                          child: SafeArea(
+                            child: ListView(
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    10,
+                                    22,
+                                    0,
+                                    18,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      brand(48),
+                                      const SizedBox(width: 12),
+                                      const Flexible(
+                                        child: FittedBox(
+                                          child: Text(
+                                            appName,
+                                            style: TextStyle(
+                                              fontSize: 29,
+                                              letterSpacing: -1,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    const Text(
-                                      appName,
-                                      style: TextStyle(
-                                        fontSize: 24,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: -1,
-                                      ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              Expanded(
-                                child: ListView(
-                                  children: [
-                                    for (final i in [0, 1, 2, 3, 4, 10]) nav(i),
-                                  ],
-                                ),
-                              ),
-                              nav(5),
-                            ],
+                                railLabel('COLLECTION'),
+                                nav(0),
+                                nav(1),
+                                nav(10),
+                                railLabel('TOOLS'),
+                                nav(2),
+                                nav(3),
+                                nav(4),
+                                railLabel('PLAYER'),
+                                nav(9),
+                                if (Platform.isWindows)
+                                  ListTile(
+                                    leading: const Icon(
+                                      Icons.picture_in_picture_alt_rounded,
+                                    ),
+                                    title: const Text('Mini player'),
+                                    onTap: d.toggleCompact,
+                                  ),
+                                nav(5),
+                              ],
+                            ),
                           ),
                         ),
                       Expanded(
@@ -515,6 +568,10 @@ class _HomeState extends State<Home> {
                               const SizedBox(height: 18),
                               Row(
                                 children: [
+                                  if (!wide && page == 0) ...[
+                                    brand(34),
+                                    const SizedBox(width: 8),
+                                  ],
                                   if (page > 5)
                                     icon(
                                       Icons.arrow_back,
@@ -524,8 +581,10 @@ class _HomeState extends State<Home> {
                                   Expanded(
                                     child: Text(
                                       pages[page],
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: wide ? 32 : 26,
+                                        fontSize: wide ? 32 : 23,
                                         fontWeight: FontWeight.w800,
                                         letterSpacing: -1,
                                       ),
@@ -537,12 +596,19 @@ class _HomeState extends State<Home> {
                                       'Rescan',
                                       () => run(scan),
                                     ),
-                                    button(
-                                      'Add folder',
-                                      Icons.create_new_folder_outlined,
-                                      () => run(addFolder),
-                                    ),
+                                    if (wide)
+                                      button(
+                                        'Add folder',
+                                        Icons.create_new_folder_outlined,
+                                        () => run(addFolder),
+                                      ),
                                   ],
+                                  if (!wide && Platform.isWindows)
+                                    icon(
+                                      Icons.picture_in_picture_alt_rounded,
+                                      'Mini player',
+                                      d.toggleCompact,
+                                    ),
                                   if (!wide && page != 5)
                                     icon(
                                       Icons.settings_outlined,
@@ -620,6 +686,12 @@ class _HomeState extends State<Home> {
                                   ),
                                 ),
                                 if (wide) ...[
+                                  if (Platform.isWindows)
+                                    icon(
+                                      Icons.picture_in_picture_alt_rounded,
+                                      "Mini player",
+                                      d.toggleCompact,
+                                    ),
                                   favorite(d.id!),
                                   icon(
                                     Icons.skip_previous,
@@ -643,7 +715,7 @@ class _HomeState extends State<Home> {
                                     () => go(8),
                                   ),
                                   SizedBox(
-                                    width: 140,
+                                    width: 116,
                                     child: Slider(
                                       value: (prefs['volume'] ?? 85).toDouble(),
                                       max: 100,

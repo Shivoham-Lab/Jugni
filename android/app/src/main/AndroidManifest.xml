@@ -12,7 +12,7 @@
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <service android:name=".DownloadService" android:exported="false" android:foregroundServiceType="dataSync"/>
-        <service android:name="com.ryanheise.audioservice.AudioService" android:foregroundServiceType="mediaPlayback" android:exported="true">
+        <service android:name="com.ryanheise.audioservice.AudioService" android:stopWithTask="false" android:foregroundServiceType="mediaPlayback" android:exported="true">
             <intent-filter><action android:name="android.media.browse.MediaBrowserService"/></intent-filter>
         </service>
         <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver" android:exported="true">
@@ -58,4 +58,3 @@
         </intent>
     </queries>
 </manifest>
-

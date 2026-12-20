@@ -35,6 +35,21 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(pages[i]), findsWidgets);
       }
+      deck.compact = true;
+      deck.ids = ['song:one'];
+      store.data['song:one'] = {'title': 'My track', 'path': 'one.wav'};
+      deck.refresh();
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(420, 168);
+      await tester.pumpAndSettle();
+      expect(find.text('My track'), findsOneWidget);
+      expect(find.byTooltip('Full player'), findsOneWidget);
+      expect(find.byTooltip('Play'), findsOneWidget);
+      deck.compact = false;
+      tester.view.physicalSize = Size(width, 800);
+      deck.refresh();
+      await tester.pumpAndSettle();
+      expect(find.text('Settings'), findsWidgets);
       await tester.pumpWidget(const SizedBox());
     });
   }

@@ -46,6 +46,10 @@ extension _Library on _HomeState {
   }
 
   Future<bool> prepare(String id) async {
+    if (Platform.isAndroid && db.local['askedPlayback'] != true) {
+      await Permission.notification.request();
+      await db.patch('local', {'askedPlayback': true});
+    }
     if (db.data[id] == null && db.data['cloud:$id'] != null)
       await Remote(await credentials()).offline(db, id);
     final song = d.song(id);
@@ -82,7 +86,11 @@ extension _Library on _HomeState {
       child: Icon(Icons.album_outlined, color: Colors.white70, size: size * .6),
     );
     return ClipRRect(
-      borderRadius: BorderRadius.circular(size / 6),
+      borderRadius: BorderRadius.circular(switch (prefs["corners"]) {
+        "Circle" => size / 2,
+        "Square" => 0.0,
+        _ => size / 6,
+      }),
       child: cover == null
           ? fallback
           : Image.file(
@@ -116,6 +124,12 @@ extension _Library on _HomeState {
   }
 
   Widget library() {
+    final showBanner =
+        view == 'Songs' &&
+        query.isEmpty &&
+        prefs['banner'] != false &&
+        MediaQuery.sizeOf(context).height > 660 &&
+        MediaQuery.viewInsetsOf(context).bottom == 0;
     final grouped = {
       'Albums': 'album',
       'Artists': 'artist',
@@ -264,43 +278,25 @@ extension _Library on _HomeState {
           )
         else if (ids.isEmpty)
           Expanded(
-            child: Center(
-              child: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    Icon(
-                      Icons.library_music_outlined,
-                      size: 68,
-                      color: cs.primary,
-                    ),
-                    heading(
-                      folders.isEmpty ? 'Your music lives here' : 'No matches',
-                    ),
-                    Text(
-                      folders.isEmpty
-                          ? 'Choose a music folder to start listening.'
-                          : 'Try another view or a different search.',
-                    ),
-                    const SizedBox(height: 20),
-                    if (folders.isEmpty)
-                      wrap([
-                        button(
-                          'Choose folder',
-                          Icons.folder_open,
-                          () => run(addFolder),
-                        ),
-                        button('Import', Icons.download, () => go(2)),
-                      ]),
-                  ],
-                ),
-              ),
+            child: ListView(
+              children: [
+                if (folders.isEmpty && query.isEmpty && view == 'Songs') ...[
+                  libraryBanner(ids),
+                  heading('Start exploring'),
+                  shortcuts(),
+                ] else ...[
+                  heading('No matches'),
+                  const Text('Try another view or a different search.'),
+                ],
+              ],
             ),
           )
         else ...[
+          if (showBanner) libraryBanner(ids),
           Row(
             children: [
               Expanded(child: Text('${ids.length} items')),
-              if (view != 'Projects' && view != 'Problem files')
+              if (!showBanner && view != 'Projects' && view != 'Problem files')
                 button('Play all', Icons.play_arrow, () => d.load(ids)),
               icon(
                 Icons.text_fields,
@@ -337,8 +333,12 @@ extension _Library on _HomeState {
           : null;
       return ListTile(
         selected: id == d.id,
-        contentPadding: EdgeInsets.zero,
-        leading: art(id, 46),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        dense: prefs['density'] == 'Compact',
+        minVerticalPadding: prefs['density'] == 'Spacious' ? 16 : 6,
+        leading: prefs['covers'] == false
+            ? null
+            : art(id, prefs['density'] == 'Compact' ? 34 : 46),
         title: Text(d.title(id), maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(
           project
@@ -639,7 +639,7 @@ extension _Library on _HomeState {
     final id = d.id;
     if (id == null) return const Text('Queue empty');
     return scroll([
-      Center(child: art(id, min(300, MediaQuery.sizeOf(context).width * .65))),
+      coverStage(id),
       Center(child: heading(d.title(id))),
       Center(child: Text(d.artist(id))),
       Slider(

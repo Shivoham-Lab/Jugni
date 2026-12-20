@@ -113,6 +113,8 @@ class Deck extends BaseAudioHandler with ChangeNotifier {
     refresh();
   }
 
+  bool compact = false;
+  Future<void> toggleCompact() => desktop.invokeMethod<void>('compact');
   static const desktop = MethodChannel('jugni/desktop');
   Future<void> updateWindows() async {
     if (!Platform.isWindows) return;
@@ -122,6 +124,8 @@ class Deck extends BaseAudioHandler with ChangeNotifier {
         id == null ? '' : title(id),
         id == null ? '' : artist(id),
         engine.state.playing,
+        db.local['autoMini'] != false,
+        db.local['pinMini'] != false,
       ]);
     } on MissingPluginException {
       // Native test runners have no desktop shell.
@@ -134,6 +138,9 @@ class Deck extends BaseAudioHandler with ChangeNotifier {
     if (Platform.isWindows) {
       desktop.setMethodCallHandler((call) async {
         switch (call.method) {
+          case 'compactChanged':
+            compact = call.arguments == true;
+            refresh();
           case 'play':
             await play();
           case 'pause':

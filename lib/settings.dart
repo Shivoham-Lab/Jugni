@@ -17,7 +17,8 @@ extension _Settings on _HomeState {
     value: (local ? db.local : prefs)[key] ?? initial,
     onChanged: (v) => run(() async {
       await setting(key, v, local: local);
-      if (key == 'tray') await d.updateWindows();
+      if (['tray', 'autoMini', 'pinMini'].contains(key))
+        await d.updateWindows();
       if (key == 'gain') await d.filters();
     }),
   );
@@ -98,6 +99,45 @@ extension _Settings on _HomeState {
           icon: Icon(Icons.circle, color: Color(c)),
         ),
     ]),
+    wrap([
+      choice('Start in', 'startView', [
+        'Songs',
+        'Albums',
+        'Artists',
+        'Favorites',
+        'Recently added',
+        'Recently played',
+        'Downloads',
+      ]),
+      choice('Rows', 'density', ['Comfortable', 'Compact', 'Spacious']),
+      choice('Covers', 'corners', ['Rounded', 'Square', 'Circle']),
+      choice('Library artwork', 'scene', [
+        'Aurora',
+        'Sunset',
+        'Ocean',
+        'Minimal',
+      ]),
+    ]),
+    toggle('Show library banner', 'banner', initial: true),
+    toggle('Show track artwork', 'covers', initial: true),
+    heading('Playback'),
+    if (Platform.isWindows) ...[
+      toggle(
+        'Open mini player on minimize',
+        'autoMini',
+        initial: true,
+        local: true,
+      ),
+      toggle('Keep mini player on top', 'pinMini', initial: true, local: true),
+    ],
+    if (Platform.isAndroid)
+      const ListTile(
+        leading: Icon(Icons.headphones),
+        title: Text('Background playback'),
+        subtitle: Text(
+          'Music continues when you switch apps or lock the screen. Use the playback notification to control it.',
+        ),
+      ),
     toggle('Show filenames', 'filename'),
     toggle('Restore playback', 'resume', initial: true),
     toggle('ReplayGain', 'gain'),
@@ -203,10 +243,37 @@ extension _Settings on _HomeState {
       ),
     ]),
     heading('About $appName'),
+    Center(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: SizedBox(
+          width: 225,
+          height: 150,
+          child: Transform.scale(
+            scale: 1.55,
+            child: Image.asset(
+              'src/logo.png',
+              fit: BoxFit.cover,
+              semanticLabel: appName,
+            ),
+          ),
+        ),
+      ),
+    ),
     ListTile(
       leading: Image.asset('src/shivoham-lab/Logo.png', width: 46),
       title: const Text('Made by Shivoham Labs'),
       subtitle: const Text('FFmpeg · media_kit · LRCLIB · yt-dlp'),
+      trailing: const Icon(Icons.open_in_new),
+      onTap: () => launchUrl(
+        Uri.parse('https://shivoham-lab.vercel.app/'),
+        mode: LaunchMode.externalApplication,
+      ),
+    ),
+    ListTile(
+      title: const Text('YouTube import (via yt-dlp)'),
+      leading: const Icon(Icons.download),
+      trailing: const Icon(Icons.open_in_new),
       onTap: () => launchUrl(Uri.parse('https://github.com/yt-dlp/yt-dlp')),
     ),
     const Text(notice),

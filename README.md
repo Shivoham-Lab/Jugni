@@ -7,7 +7,9 @@ A local-first Flutter music player for Windows and Android by Shivoham Labs. Dev
 * Windows — extract the complete ZIP from GitHub Releases and launch jugni.exe alongside its DLLs and data directory. Install the x64 Visual C++ redistributable if required.
 * Android — choose the APK matching your CPU (usually arm64-v8a). Allow installation from the browser or file manager you used, open the APK, then revoke that installation permission. Development builds may require uninstalling a build signed with another key. Back up first.
 * Select **Add folder** to index your music. Playback and local data work without a cloud account. In Settings you can disable automatic yt-dlp updates and online lyrics. Self-hosted sync is opt-in. Use a private, dedicated location and review [the format](docs/SYNC_FORMAT.md) first.
-* Put your own artwork in `src/logo.png` and rebuild for the in-app brand mark. The Shivoham Labs mark belongs in About. Launcher icons are still the Flutter defaults.
+* On Windows, minimize Jugni or select **Mini player** in the sidebar. Use the expand button or Escape to return. Minimize a second time to send the player to the taskbar. Settings controls automatic switching and keeping the mini player on top.
+* On Android, start a song and switch apps. Allow notifications to use playback controls. Jugni uses a foreground media service.
+* Choose your starting library view, accent, banner colors, row spacing and cover style in Settings. The square Jugni logo supplies the app icons. About shows the wide logo and links to [Shivoham Labs](https://shivoham-lab.vercel.app/).
 
 ## Features
 
