@@ -82,6 +82,17 @@ extension _Tools on _HomeState {
                 child: const Text('Deselect all'),
               ),
               Text('$selectedCount selected'),
+              if (selectedCount > 1)
+                FilterChip(
+                  label: const Text('Create playlist'),
+                  selected: imp.createPlaylist,
+                  onSelected: imp.busy
+                      ? null
+                      : (value) {
+                          imp.createPlaylist = value;
+                          update();
+                        },
+                ),
             ]),
           LinearProgressIndicator(
             value: selectedCount == 0

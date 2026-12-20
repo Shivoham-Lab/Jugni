@@ -66,6 +66,21 @@ void main() {
     expect(store.keys('list:'), isEmpty);
   });
 
+  test('files only skips both playlist outputs for this preview', () async {
+    imp.createPlaylist = false;
+    await download();
+    expect(added, ['song:youtube-one', 'song:youtube-two']);
+    expect(store.keys('list:'), isEmpty);
+    expect(store.keys('song:'), hasLength(2));
+    final file = File(p.join(root.path, 'Mix', 'Mix.m3u8'));
+    expect(file.existsSync(), isFalse);
+    await imp.fetch('https://youtube.com/playlist?list=again');
+    expect(imp.createPlaylist, isTrue);
+    await download();
+    expect(store.list('list:Mix'), hasLength(3));
+    expect(file.existsSync(), isTrue);
+  });
+
   test('direct video leaves a same-name playlist untouched', () async {
     imp.rows = preview({'id': 'one', 'title': 'First'});
     store.data['list:Mix'] = {
