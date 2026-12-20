@@ -37,7 +37,8 @@ extension _Settings on _HomeState {
   }
 
   Future<void> setup(String type) async {
-    final saved = await credentials();
+    final previous = await credentials();
+    final saved = previous['type'] == type ? previous : <String, dynamic>{};
     final values = await form('$type · Test connection', {
       'Endpoint': saved['Endpoint'] ?? 'https://',
       if (type == 'S3') ...{
@@ -71,7 +72,14 @@ extension _Settings on _HomeState {
           Icons.remove_circle_outline,
           'Stop scanning',
           () => run(() async {
-            await watching.remove(dir)?.cancel();
+            await watching.remove(dir);
+            if ((db.local['mirror'] ?? []).contains(dir)) {
+              await setting(
+                'mirror',
+                List<String>.from(db.local['mirror'])..remove(dir),
+                local: true,
+              );
+            }
             await setting('folders', folders..remove(dir), local: true);
             if (dir.startsWith('content://')) {
               for (final id in db.keys('song:').toList()) {

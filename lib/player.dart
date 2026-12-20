@@ -319,8 +319,9 @@ class Deck extends BaseAudioHandler with ChangeNotifier {
     await open(repeat == 2 ? index : nextIndex, fade: fade);
   }
 
-  int get nextIndex =>
-      shuffle ? Random().nextInt(ids.length) : (index + 1) % ids.length;
+  int get nextIndex => shuffle && ids.length > 1
+      ? (index + 1 + Random().nextInt(ids.length - 1)) % ids.length
+      : (index + 1) % ids.length;
   Future<void> load(List<String> tracks, [int at = 0]) async {
     if (tracks.isEmpty || busy) return;
     if (at < 0 || at >= tracks.length) return;
@@ -419,8 +420,10 @@ class Deck extends BaseAudioHandler with ChangeNotifier {
     db.put(event!, {'id': id, 'complete': false});
   }
 
-  double get level =>
-      (db.prefs['volume'] ?? 85) * sleepGain(remaining) * (duck ? 0.25 : 1.0);
+  bool muted = false;
+  double get level => muted
+      ? 0
+      : (db.prefs['volume'] ?? 85) * sleepGain(remaining) * (duck ? 0.25 : 1.0);
   void volume() {
     engine.setVolume(level);
   }

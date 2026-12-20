@@ -178,8 +178,10 @@ class _HomeState extends State<Home> {
   final search = TextEditingController(),
       link = TextEditingController(),
       focus = FocusNode();
-  final watching = <String, StreamSubscription<FileSystemEvent>>{};
-  Timer? periodic, debounce;
+  late final watching = FolderMonitor(() {
+    if (mounted && folders.isNotEmpty) run(() => scan(automatic: true));
+  });
+  Timer? periodic;
   final selected = <String>{};
   final rules = <RowData>[], clips = <RowData>[];
   final rule = <String, dynamic>{
@@ -232,11 +234,8 @@ class _HomeState extends State<Home> {
   @override
   void dispose() {
     if (Platform.isAndroid) musicFolders.setMethodCallHandler(null);
-    for (final sub in watching.values) {
-      sub.cancel();
-    }
+    watching.dispose();
     periodic?.cancel();
-    debounce?.cancel();
     focus.dispose();
     search.dispose();
     link.dispose();
@@ -738,12 +737,24 @@ class _HomeState extends State<Home> {
                                     'Lyrics',
                                     () => go(8),
                                   ),
+                                  icon(
+                                    d.muted
+                                        ? Icons.volume_off
+                                        : Icons.volume_up,
+                                    d.muted ? 'Unmute' : 'Mute',
+                                    () {
+                                      d.muted = !d.muted;
+                                      d.volume();
+                                      update();
+                                    },
+                                  ),
                                   SizedBox(
                                     width: 116,
                                     child: Slider(
                                       value: (prefs['volume'] ?? 85).toDouble(),
                                       max: 100,
                                       onChanged: (v) {
+                                        d.muted = false;
                                         setting('volume', v);
                                         d.volume();
                                       },
