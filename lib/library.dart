@@ -30,22 +30,34 @@ extension _Library on _HomeState {
     await scan();
   }
 
-  Future<void> scan() async {
+  Future<void> scan({bool automatic = false}) async {
     if (scanning) {
-      scanAgain = true;
+      // Coalesce events during a scan. Explicit rescans keep their feedback.
+      pendingAutoScan = (pendingAutoScan ?? true) && automatic;
       return;
     }
     scanning = true;
     final warnings = <String>[];
+    void progress(String text) {
+      if (!automatic) say(text);
+    }
+
     try {
       for (final dir in folders) {
+        if (!mounted || !folders.contains(dir)) continue;
         if (Platform.isAndroid) {
           try {
             if (dir.startsWith('content://')) {
-              if (await scanTree(dir, db, say) == 0)
+              if (await scanTree(
+                    dir,
+                    db,
+                    progress,
+                    active: () => mounted && folders.contains(dir),
+                  ) ==
+                  0)
                 warnings.add('No audio found in ${folderLabel(dir)}.');
             } else {
-              await scanFolder(dir, db, say);
+              await scanFolder(dir, db, progress);
               if (!songs.any(
                 (id) => p.isWithin(dir, d.song(id)['path'] ?? ''),
               )) {
@@ -69,13 +81,21 @@ extension _Library on _HomeState {
           }, onError: (Object e) => say('$e'));
         }
       }
-      say(['${songs.length} tracks indexed', ...warnings].join(' · '));
+      if (!automatic || message == scanReport) {
+        final report = [
+          '${songs.length} tracks indexed',
+          ...warnings,
+        ].join(' · ');
+        scanReport = report;
+        say(report);
+      }
     } finally {
       scanning = false;
       update();
-      if (scanAgain && mounted) {
-        scanAgain = false;
-        await scan();
+      final pending = pendingAutoScan;
+      pendingAutoScan = null;
+      if (pending != null && mounted) {
+        await scan(automatic: pending);
       }
     }
   }

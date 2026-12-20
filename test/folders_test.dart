@@ -85,6 +85,38 @@ void main() {
     expect(store.data['song:old']!['missing'], isNull);
     expect(store.data.length, 3);
   });
+  test('repeated changes only read tags for new or changed audio', () async {
+    await scanTree(tree, store, (_) {});
+    final removed = entries.removeAt(1);
+    entries.add(document('New folder/Live.m4a'));
+    await scanTree(tree, store, (_) {});
+    final active = store.data.values.where((row) => row['missing'] != true);
+    expect(active.map((row) => row['title']), [
+      'Tagged',
+      'no_extension',
+      'Live',
+    ]);
+    expect(reads, 4);
+    await scanTree(tree, store, (_) {});
+    expect(reads, 4);
+    entries.add(removed);
+    await scanTree(tree, store, (_) {});
+    expect(active, hasLength(4));
+    expect(store.data, hasLength(4));
+    expect(reads, 5);
+  });
+
+  test('stopping a folder during a scan prevents late additions', () async {
+    var active = true;
+    messenger.setMockMethodCallHandler(musicFolders, (call) async {
+      if (call.method == 'list') return entries;
+      active = false;
+      return {'title': 'No longer selected'};
+    });
+    await scanTree(tree, store, (_) {}, active: () => active);
+    expect(store.data, isEmpty);
+  });
+
   test('lost permission does not erase the library', () async {
     await scanTree(tree, store, (_) {});
     messenger.setMockMethodCallHandler(
