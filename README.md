@@ -9,7 +9,9 @@ A local-first Flutter music player for Windows and Android by Shivoham Labs. Dev
 * Select **Add folder** to index your music. Playback and local data work without a cloud account. In Settings you can disable automatic yt-dlp updates and online lyrics. Self-hosted sync is opt-in. Use a private, dedicated location and review [the format](docs/SYNC_FORMAT.md) first.
 * On Windows, minimize Jugni or select **Mini player** in the sidebar. Use the expand button or Escape to return. Minimize a second time to send the player to the taskbar. Settings controls automatic switching and keeping the mini player on top.
 * On Android, start a song and switch apps. Allow notifications to use playback controls. Jugni uses a foreground media service.
-* Choose your starting library view, accent, banner colors, row spacing and cover style in Settings. The square Jugni logo supplies the app icons. About shows the wide logo and links to [Shivoham Labs](https://shivoham-lab.vercel.app/).
+* In **Settings → Appearance**, select a theme, then choose **Accent** or **Background**. Drag across the color field and adjust the hue slider, or enter a six-digit hex value. **Reset colors** restores the selected theme. A custom background determines light or dark text until you reset or choose another theme.
+* Drag the Windows title bar to move Jugni or double-click it to maximize and restore. The title bar follows the selected colors.
+* Choose your starting library view, banner artwork, row spacing and cover style in Settings. The square Jugni logo supplies the app icons. About shows the wide logo and links to [Shivoham Labs](https://shivoham-lab.vercel.app/).
 
 ## Features
 

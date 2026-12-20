@@ -24,6 +24,7 @@ part 'library.dart';
 part 'design.dart';
 part 'tools.dart';
 part 'settings.dart';
+part 'appearance.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -64,17 +65,10 @@ class Jugni extends StatelessWidget {
     final prefs = context.select<Deck, RowData>((d) => d.db.prefs);
     final mode = prefs['theme'] ?? 'Dark';
     ThemeData theme(bool dark) {
-      final scheme = ColorScheme.fromSeed(
-        seedColor: Color(prefs['color'] ?? colors.first),
-        brightness: dark ? Brightness.dark : Brightness.light,
-      );
+      final scheme = jugniScheme(prefs, dark);
       return ThemeData(
         colorScheme: scheme,
-        scaffoldBackgroundColor: mode == 'AMOLED'
-            ? Colors.black
-            : dark
-            ? const Color(0xff100e17)
-            : const Color(0xfffaf8f6),
+        scaffoldBackgroundColor: scheme.surface,
         useMaterial3: true,
         listTileTheme: ListTileThemeData(
           shape: RoundedRectangleBorder(
@@ -108,10 +102,22 @@ class Jugni extends StatelessWidget {
 
     return MaterialApp(
       title: appName,
+      builder: (context, child) => !Platform.isWindows
+          ? child!
+          : Column(
+              children: [
+                const _Caption(),
+                Expanded(child: child!),
+              ],
+            ),
       debugShowCheckedModeBanner: false,
       theme: theme(false),
       darkTheme: theme(true),
-      themeMode: mode == 'System'
+      themeMode: prefs['background'] != null
+          ? (_ink(Color(prefs['background'])) == Colors.white
+                ? ThemeMode.dark
+                : ThemeMode.light)
+          : mode == 'System'
           ? ThemeMode.system
           : mode == 'Light'
           ? ThemeMode.light

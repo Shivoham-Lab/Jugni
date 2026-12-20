@@ -89,17 +89,9 @@ extension _Settings on _HomeState {
       }),
     ),
     heading('Appearance'),
+    appearance(),
     wrap([
-      choice('Theme', 'theme', ['Dark', 'Light', 'AMOLED', 'System']),
       choice('Artist', 'artist', ['Tag', 'Folder', 'Hidden']),
-      for (final c in colors)
-        IconButton(
-          tooltip: 'Accent',
-          onPressed: () => setting('color', c),
-          icon: Icon(Icons.circle, color: Color(c)),
-        ),
-    ]),
-    wrap([
       choice('Start in', 'startView', [
         'Songs',
         'Albums',
@@ -113,6 +105,7 @@ extension _Settings on _HomeState {
       choice('Covers', 'corners', ['Rounded', 'Square', 'Circle']),
       choice('Library artwork', 'scene', [
         'Aurora',
+        'Theme',
         'Sunset',
         'Ocean',
         'Minimal',

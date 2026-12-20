@@ -11,6 +11,13 @@ class TestPlayer extends Fake implements mk.Player {
   mk.PlayerState get state => const mk.PlayerState();
 }
 
+class MemoryStore extends Store {
+  @override
+  Future<void> patch(String id, Map<String, dynamic> values) async {
+    data[id] = {...?data[id], ...values};
+  }
+}
+
 void main() {
   for (final width in [390.0, 1200.0]) {
     testWidgets('library and navigation at $width', (tester) async {
@@ -18,7 +25,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final store = Store();
+      final store = MemoryStore();
       store.data['local'] = {
         'updates': false,
         'download': 'music',
@@ -35,6 +42,29 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(pages[i]), findsWidgets);
       }
+      Future<void> reveal(Finder item) async {
+        await tester.ensureVisible(item);
+        await tester.pumpAndSettle();
+        await tester.tap(item);
+        await tester.pumpAndSettle();
+      }
+
+      await reveal(find.text('Evergreen'));
+      expect(store.prefs['background'], 0xff071e19);
+      await reveal(find.text('Background  #071E19'));
+      await tester.enterText(find.byType(TextField).last, 'bad');
+      await tester.pump();
+      expect(find.text('Use six hex digits'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, '#FAFCFF');
+      await tester.pump();
+      await reveal(find.text('Apply'));
+      expect(store.prefs['background'], 0xfffafcff);
+      expect(
+        Theme.of(tester.element(find.byType(Home))).brightness,
+        Brightness.light,
+      );
+      await reveal(find.text('Reset colors'));
+      expect(store.prefs['background'], 0xff071e19);
       deck.compact = true;
       deck.ids = ['song:one'];
       store.data['song:one'] = {'title': 'My track', 'path': 'one.wav'};
