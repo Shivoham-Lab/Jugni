@@ -45,6 +45,11 @@ MediaControls::MediaControls(HWND parent, flutter::BinaryMessenger* messenger)
     controls_ = nullptr;  // Some Windows editions lack media integration.
   }
   channel_.SetMethodCallHandler([this, tray_ready](const auto& call, auto result) {
+    if (call.method_name() == "compact") {
+      Compact(!compact_);
+      result->Success();
+      return;
+    }
     using List = flutter::EncodableList;
     if (call.method_name() != "state" || !call.arguments()) {
       result->NotImplemented();
@@ -52,6 +57,8 @@ MediaControls::MediaControls(HWND parent, flutter::BinaryMessenger* messenger)
     }
     const auto& values = std::get<List>(*call.arguments());
     hide_on_close_ = tray_ready && std::get<bool>(values.at(0));
+    auto_mini_ = std::get<bool>(values.at(4));
+    pin_ = std::get<bool>(values.at(5));
     if (controls_) {
       try {
         const auto title = winrt::to_hstring(std::get<std::string>(values.at(1)));
@@ -77,7 +84,41 @@ MediaControls::~MediaControls() {
   Shell_NotifyIconW(NIM_DELETE, &tray_);
 }
 
+void MediaControls::Compact(bool enabled) {
+  if (enabled == compact_) return;
+  compact_ = enabled;
+  if (enabled) {
+    saved_.length = sizeof(saved_);
+    GetWindowPlacement(window_, &saved_);
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    GetMonitorInfo(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor);
+    if (IsZoomed(window_) || IsIconic(window_)) ShowWindow(window_, SW_RESTORE);
+    const int dpi = static_cast<int>(GetDpiForWindow(window_));
+    const int width = MulDiv(438, dpi, 96);
+    const int height = MulDiv(214, dpi, 96);
+    SetWindowPos(window_, pin_ ? HWND_TOPMOST : HWND_NOTOPMOST,
+        monitor.rcWork.right - width - 20, monitor.rcWork.bottom - height - 20,
+        width, height, SWP_SHOWWINDOW);
+  } else {
+    SetWindowPos(window_, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    SetWindowPlacement(window_, &saved_);
+  }
+  channel_.InvokeMethod("compactChanged", std::make_unique<flutter::EncodableValue>(enabled));
+}
+
 bool MediaControls::Handle(UINT message, WPARAM command, LPARAM detail) {
+  if (message == WM_SYSCOMMAND) {
+    const auto action = command & 0xfff0;
+    if (action == SC_MINIMIZE && auto_mini_ && !compact_) {
+      Compact(true);
+      return true;
+    }
+    if (action == SC_MAXIMIZE && compact_) {
+      Compact(false);
+      return true;
+    }
+  }
   if (message == WM_CLOSE && hide_on_close_) {
     ShowWindow(window_, SW_HIDE);
     return true;
@@ -106,7 +147,8 @@ bool MediaControls::Handle(UINT message, WPARAM command, LPARAM detail) {
   }
   switch (command) {
     case ShowPlayer:
-      ShowWindow(window_, SW_RESTORE);
+      if (compact_) Compact(false);
+      ShowWindow(window_, IsIconic(window_) ? SW_RESTORE : SW_SHOW);
       SetForegroundWindow(window_);
       break;
     case Previous: channel_.InvokeMethod("previous", nullptr); break;
