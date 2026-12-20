@@ -28,6 +28,15 @@ extension _Design on _HomeState {
     ),
   );
   List<Color> get palette => switch (prefs['scene']) {
+    'Theme' => [
+      Color.lerp(Colors.black, cs.primary, .16)!,
+      Color.lerp(
+        Colors.black,
+        Color(_skins[prefs['theme']]?.$3 ?? cs.primary.toARGB32()),
+        .76,
+      )!,
+      Color.lerp(Colors.black, cs.primary, .82)!,
+    ],
     'Ocean' => const [Color(0xff071829), Color(0xff094477), Color(0xff15b4aa)],
     'Sunset' => const [Color(0xff290e22), Color(0xff992053), Color(0xffff8840)],
     'Minimal' => const [

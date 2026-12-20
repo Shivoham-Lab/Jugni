@@ -45,6 +45,21 @@ MediaControls::MediaControls(HWND parent, flutter::BinaryMessenger* messenger)
     controls_ = nullptr;  // Some Windows editions lack media integration.
   }
   channel_.SetMethodCallHandler([this, tray_ready](const auto& call, auto result) {
+    if (call.method_name() == "drag") {
+      ReleaseCapture();
+      PostMessage(window_, WM_NCLBUTTONDOWN, HTCAPTION, GetMessagePos());
+      result->Success();
+      return;
+    }
+    if (call.method_name() == "maximize" || call.method_name() == "minimize" ||
+        call.method_name() == "close") {
+      const WPARAM command = call.method_name() == "close" ? SC_CLOSE :
+          call.method_name() == "minimize" ? SC_MINIMIZE :
+          (IsZoomed(window_) ? SC_RESTORE : SC_MAXIMIZE);
+      PostMessage(window_, WM_SYSCOMMAND, command, 0);
+      result->Success();
+      return;
+    }
     if (call.method_name() == "compact") {
       Compact(!compact_);
       result->Success();
