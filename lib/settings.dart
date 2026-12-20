@@ -16,18 +16,62 @@ extension _Settings on _HomeState {
     title: Text(text),
     value: (local ? db.local : prefs)[key] ?? initial,
     onChanged: (v) => run(() async {
+      if (key == 'sync' && !v && db.local['backgroundSync'] == true)
+        await scheduleBackground(false);
       await setting(key, v, local: local);
       if (['tray', 'autoMini', 'pinMini'].contains(key))
         await d.updateWindows();
       if (key == 'gain') await d.filters();
     }),
   );
+  Future<void> scheduledSync() async {
+    if (!await meetsConditions(db.local)) {
+      say('Sync waiting for Wi-Fi or power');
+      return;
+    }
+    await syncNow();
+  }
+
+  Future<void> scheduleBackground(bool enabled) async {
+    if (Platform.isWindows) {
+      final task = 'Jugni-Sync-${identity(db.root).substring(0, 12)}';
+      final result = await Process.run(
+        p.join(Platform.environment['SystemRoot']!, 'System32', 'schtasks.exe'),
+        enabled
+            ? [
+                '/Create',
+                '/TN',
+                task,
+                '/SC',
+                'MINUTE',
+                '/MO',
+                '30',
+                '/IT',
+                '/TR',
+                '"${Platform.resolvedExecutable}" --scheduled-sync',
+                '/F',
+              ]
+            : ['/Delete', '/TN', task, '/F'],
+      );
+      if (result.exitCode != 0) throw Exception(result.stderr);
+    } else if (await native.invokeMethod<bool>('schedule', enabled) != true) {
+      throw Exception('Unable to schedule background sync');
+    }
+    await setting('backgroundSync', enabled, local: true);
+  }
+
   Future<void> syncNow() async {
+    if (syncing) return;
+    final config = await credentials();
+    if (config.isEmpty) {
+      say('Connect WebDAV or S3 first');
+      return;
+    }
     if (syncing) return;
     syncing = true;
     say('Syncing…');
     try {
-      await Remote(await credentials()).sync(db);
+      await Remote(config).sync(db);
       say('Synced');
       d.refresh();
     } finally {
@@ -64,6 +108,7 @@ extension _Settings on _HomeState {
       button('Add folder', Icons.add, () => run(addFolder)),
       button('Statistics', Icons.bar_chart, () => go(10)),
       button('Equalizer', Icons.tune, () => go(9)),
+      button('Keyboard shortcuts', Icons.keyboard, () => run(editShortcuts)),
     ]),
     for (final dir in folders)
       ListTile(
@@ -202,12 +247,70 @@ extension _Settings on _HomeState {
       for (final type in ['S3', 'WebDAV'])
         button(type, Icons.cloud_outlined, () => run(() => setup(type))),
       button('Sync now', Icons.sync, () => run(syncNow)),
+      button(
+        'Clean old uploads',
+        Icons.cloud_off,
+        () => run(() async {
+          final remote = Remote(await credentials());
+          final total = remote.pending(db).length;
+          if (total == 0) {
+            say('No replaced uploads awaiting cleanup');
+            return;
+          }
+          if (!await confirm(
+            'Clean old uploads?',
+            'Check $total replaced objects and permanently delete unused ones. Pause other devices first. Local files stay intact.',
+          ))
+            return;
+          if (syncing) return;
+          syncing = true;
+          try {
+            say('Removed ${await remote.cleanup(db)} unused objects');
+          } finally {
+            syncing = false;
+          }
+        }),
+      ),
+      button(
+        'Disconnect',
+        Icons.link_off,
+        () => run(() async {
+          if (!await confirm(
+            'Disconnect storage?',
+            'Forget credentials and stop uploads on this device? Local files and cloud data will remain.',
+          ))
+            return;
+          if (syncing) {
+            say('Wait for sync to finish');
+            return;
+          }
+          if (db.local['backgroundSync'] == true)
+            await scheduleBackground(false);
+          await db.patch('local', {'sync': false, 'mirror': []});
+          await vault.delete(key: 'connection');
+          say('Disconnected');
+        }),
+      ),
     ]),
     toggle('Sync at launch and every 30 minutes', 'sync', local: true),
+    SwitchListTile(
+      title: const Text('Allow scheduled sync after closing Jugni'),
+      subtitle: Text(
+        Platform.isWindows
+            ? 'Uses Windows Task Scheduler while signed in'
+            : 'Android may defer background jobs',
+      ),
+      value: db.local['backgroundSync'] == true,
+      onChanged: db.local['sync'] == true || db.local['backgroundSync'] == true
+          ? (v) => run(() => scheduleBackground(v))
+          : null,
+    ),
     Text('Last sync · ${db.local["lastSync"] ?? "Never"}'),
-    for (final dir in folders.where((dir) => !dir.startsWith('content://')))
+    toggle('Scheduled sync only on Wi-Fi', 'wifi', local: true),
+    toggle('Scheduled sync only on external power', 'power', local: true),
+    for (final dir in folders)
       CheckboxListTile(
-        title: Text('Upload $dir'),
+        title: Text('Upload ${folderLabel(dir)}'),
         value: (db.local['mirror'] ?? []).contains(dir),
         onChanged: (v) {
           final list = List<String>.from(db.local['mirror'] ?? []);

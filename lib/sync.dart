@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -12,6 +13,24 @@ import 'media.dart';
 const vault = FlutterSecureStorage();
 Future<RowData> credentials() async =>
     jsonDecode(await vault.read(key: 'connection') ?? '{}');
+
+bool canSchedule(RowData local, int flags) =>
+    (local['wifi'] != true || flags & 1 != 0) &&
+    (local['power'] != true || flags & 2 != 0);
+
+const chunkSize = 8 * 1024 * 1024;
+final _digest = RegExp(r'^[a-f0-9]{64}$');
+Iterable<String> audioKeys(RowData s) sync* {
+  final String hash = s['hash'];
+  if (!_digest.hasMatch(hash))
+    throw const FormatException('Invalid cloud hash');
+  final int parts = s['parts'] ?? 1;
+  if (parts < 1 || parts > 100000)
+    throw const FormatException('Invalid part count');
+  for (var i = 0; i < parts; i++) {
+    yield parts == 1 ? hash : '$hash.part$i';
+  }
+}
 
 class Remote {
   Remote(this.config);
@@ -80,8 +99,8 @@ class Remote {
         if (bytes != null) req.bodyBytes = bytes;
         final response = await http.Response.fromStream(
           await req.send().timeout(const Duration(minutes: 3)),
-        );
-        if (response.statusCode == 404 && method == 'GET' ||
+        ).timeout(const Duration(minutes: 3));
+        if (response.statusCode == 404 && method != 'PUT' ||
             response.statusCode ~/ 100 == 2)
           return response;
         throw Exception('Storage returned ${response.statusCode}');
@@ -107,70 +126,199 @@ class Remote {
 
   Future<void> sync(Store store) async {
     final state = await request('GET', 'library.json');
-    if (state.statusCode == 200)
-      await store.merge(
-        jsonDecode(
-          utf8.decode(
-            await unseal('library.json', state.bodyBytes, passphrase),
-          ),
-        ),
-      );
+    if (state.statusCode != 200 && state.statusCode != 404)
+      throw Exception('Cannot read remote state');
+    final remoteData = state.statusCode == 200
+        ? jsonDecode(
+                utf8.decode(
+                  await unseal('library.json', state.bodyBytes, passphrase),
+                ),
+              )
+              as RowData
+        : <String, dynamic>{};
+    await store.merge(remoteData);
+    final retired = <String>{};
+    for (final e in remoteData.entries) {
+      if (e.key.startsWith('cloud:') && e.value['value'] != null)
+        retired.addAll(audioKeys(e.value['value']));
+    }
     final folders = List<String>.from(store.local['mirror'] ?? []);
     for (final id in store.keys('song:').toList()) {
-      final row = store.data[id]!;
+      final row = store.data[id];
+      if (row == null || row['path'] is! String) continue;
       final String path = row['path'];
       if (row['missing'] == true ||
           row['error'] != null ||
           row['project'] == true ||
-          !folders.any((dir) => p.isWithin(dir, path)))
+          row['offline'] == true ||
+          !folders.any(
+            (dir) => dir.startsWith('content://')
+                ? row['tree'] == dir
+                : p.isWithin(dir, path),
+          ))
         continue;
-      if (store.data['cloud:$id']?['modified'] == row['modified'] &&
-          store.data['cloud:$id'] != null)
+      final previous = remoteData['cloud:$id']?['value'];
+      if (previous != null &&
+          previous['modified'] == row['modified'] &&
+          previous['size'] == row['size'] &&
+          previous['hash'] == store.data['cloud:$id']?['hash'])
         continue;
-      final hash = await fileId(path);
-      await request(
-        'PUT',
-        hash,
-        await seal(hash, await File(path).readAsBytes(), passphrase),
+      final document = path.startsWith('content://');
+      final file = File(
+        document
+            ? (await musicFolders.invokeMethod<String>('stage', path))!
+            : path,
       );
-      await store.put('cloud:$id', {
-        ...row,
-        'path': p.basename(path),
-        'cover': null,
-        'hash': hash,
-      });
+      try {
+        final hash = await fileId(file.path);
+        final length = await file.length();
+        if (length == 0 || length > chunkSize * 100000)
+          throw Exception('Invalid audio size');
+        final parts = (length / chunkSize).ceil();
+        final entry = <String, dynamic>{
+          for (final k in [
+            ...fields,
+            'length',
+            'added',
+            'modified',
+            'downloaded',
+          ])
+            if (k != 'cover' && row[k] != null) k: row[k],
+          'size': length,
+          'path': p.basename(row['display'] ?? path),
+          'hash': hash,
+          if (parts > 1) 'parts': parts,
+        };
+        final checkpoint = 'transfer:$scope:$hash';
+        final start = store.data[checkpoint]?['next'] ?? 0;
+        var index = 0;
+        for (final key in audioKeys(entry)) {
+          final n = index++;
+          if (n < start && (await request('HEAD', key)).statusCode == 200)
+            continue;
+          final bytes =
+              (await file
+                      .openRead(
+                        n * chunkSize,
+                        ((n + 1) * chunkSize).clamp(0, length),
+                      )
+                      .fold(
+                        BytesBuilder(copy: false),
+                        (buffer, data) => buffer..add(data),
+                      ))
+                  .takeBytes();
+          await request('PUT', key, await seal(key, bytes, passphrase));
+          if (parts > 1) await store.patch(checkpoint, {'next': index});
+        }
+        if (await fileId(file.path) != hash)
+          throw Exception('Song changed during upload. Retry sync.');
+        await store.put('cloud:$id', entry);
+        if (parts > 1) await store.put(checkpoint, null);
+      } finally {
+        if (document) await file.delete();
+      }
     }
+    final snapshot = store.export();
+    retired.removeAll(liveKeys(store));
     await request(
       'PUT',
       'library.json',
-      await seal(
-        'library.json',
-        utf8.encode(jsonEncode(store.export())),
-        passphrase,
-      ),
+      await seal('library.json', utf8.encode(jsonEncode(snapshot)), passphrase),
       state.statusCode == 404 ? '*' : state.headers['etag'],
     );
+    if (retired.isNotEmpty)
+      await store.patch('retired:$scope', {
+        'keys': {...pending(store), ...retired}.toList(),
+      });
     await store.patch('local', {
       'lastSync': DateTime.now().toString().split('.').first,
     });
   }
 
+  String get scope => identity(
+    jsonEncode([
+      config['type'],
+      config['Endpoint'],
+      config['Bucket'],
+      config['Prefix'],
+    ]),
+  );
+  Set<String> liveKeys(Store store) =>
+      store.keys('cloud:').expand((id) => audioKeys(store.data[id]!)).toSet();
+  Set<String> pending(Store store) =>
+      Set<String>.from(store.data['retired:$scope']?['keys'] ?? []);
+
+  Future<int> cleanup(Store store) async {
+    final keys = pending(store)..removeAll(liveKeys(store));
+    if (keys.isEmpty) return 0;
+    final state = await request('GET', 'library.json');
+    if (state.statusCode != 200)
+      throw Exception('Cannot verify remote library');
+    final RowData remote = jsonDecode(
+      utf8.decode(await unseal('library.json', state.bodyBytes, passphrase)),
+    );
+    for (final e in remote.entries) {
+      if (e.key.startsWith('cloud:') && e.value['value'] != null)
+        keys.removeAll(audioKeys(e.value['value']));
+    }
+    for (final key in keys) {
+      if (!RegExp(r'^[a-f0-9]{64}(\.part[0-9]+)?$').hasMatch(key))
+        throw Exception('Invalid object');
+      await request('DELETE', key);
+    }
+    await store.put('retired:$scope', null);
+    return keys.length;
+  }
+
+  static final _downloading = <String, Future<void>>{};
   Future<void> offline(Store store, String id) async {
     final s = store.data['cloud:$id']!;
     final String hash = s['hash'];
-    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(hash) ||
-        !audio.split(' ').contains(ext(s['path'])))
+    if (!_digest.hasMatch(hash) ||
+        ![
+          ...audio.split(' '),
+          'oga',
+          'mka',
+          'aifc',
+          'amr',
+          '3ga',
+          'mid',
+          'midi',
+        ].contains(ext(s['path'])))
       throw Exception('Invalid cloud file');
-    final bytes = await unseal(
-      hash,
-      (await request('GET', hash)).bodyBytes,
-      passphrase,
-    );
-    if (sha256.convert(bytes).toString() != hash)
-      throw Exception('Incomplete download');
-    final file = await File(
-      '${store.root}/$hash.${ext(s["path"])}',
-    ).writeAsBytes(bytes, flush: true);
+    final file = File('${store.root}/$hash.${ext(s["path"])}');
+    await (_downloading[file.path] ??= _download(s, file).whenComplete(() {
+      _downloading.remove(file.path);
+    }));
     await store.put(id, {...s, 'path': file.path, 'offline': true});
+  }
+
+  Future<void> _download(RowData s, File file) async {
+    final partial = File('${file.path}.partial');
+    final done = await partial.exists() ? await partial.length() : 0;
+    var index = 0;
+    for (final key in audioKeys(s)) {
+      final offset = index++ * chunkSize;
+      if (done >= offset + chunkSize && (s['parts'] ?? 1) > 1) continue;
+      final res = await request('GET', key);
+      if (res.statusCode != 200) throw Exception('Missing cloud audio');
+      final bytes = await unseal(key, res.bodyBytes, passphrase);
+      if (s['parts'] != null && index < s['parts'] && bytes.length != chunkSize)
+        throw Exception('Incomplete part');
+      final out = await partial.open(mode: FileMode.append);
+      try {
+        await out.truncate(offset);
+        await out.setPosition(offset);
+        await out.writeFrom(bytes);
+        await out.flush();
+      } finally {
+        await out.close();
+      }
+    }
+    if (await fileId(partial.path) != s['hash']) {
+      await partial.delete();
+      throw Exception('Incomplete download');
+    }
+    await partial.rename(file.path);
   }
 }

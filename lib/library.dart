@@ -507,7 +507,13 @@ extension _Library on _HomeState {
                   }
                   if (v == 'Remove download' &&
                       await confirm(v, 'Remove this cached copy?')) {
-                    await File(path).delete();
+                    if (!db
+                        .keys('song:')
+                        .any(
+                          (other) =>
+                              other != id && db.data[other]?['path'] == path,
+                        ))
+                      await File(path).delete();
                     await db.put(id, null);
                   }
                 }),
@@ -547,13 +553,17 @@ extension _Library on _HomeState {
   }
 
   Widget playlists() {
-    final lists = db.keys('list:').toList()
+    final lists = [...db.keys('list:'), ...db.keys('smart:')]
       ..sort(
         (a, b) =>
             (db.data[b]!['pin'] == true ? 1 : 0) -
             (db.data[a]!['pin'] == true ? 1 : 0),
       );
-    final ids = db.list(activeList);
+    final smart = activeList.startsWith('smart:');
+    final name = activeList.split(':').skip(1).join(':');
+    final ids = smart && db.data[activeList] != null
+        ? smartIds(db.data[activeList]!)
+        : db.list(activeList);
     if (activeList.isNotEmpty) {
       return Column(
         children: [
@@ -562,15 +572,21 @@ extension _Library on _HomeState {
               activeList = '';
               update();
             }),
-            Text(activeList.substring(5)),
+            Text(name),
+            if (smart)
+              button(
+                'Edit rules',
+                Icons.tune,
+                () => run(() => editSmart(activeList)),
+              ),
             button('Play', Icons.play_arrow, () => d.load(ids)),
             select(
               'Options',
               [
                 'Duplicate',
                 'Merge',
-                'Sort',
-                'Shuffle-save',
+                if (!smart) 'Sort',
+                if (!smart) 'Shuffle-save',
                 'Pin',
                 'M3U8',
                 'PLS',
@@ -601,11 +617,7 @@ extension _Library on _HomeState {
                   if (db.local['notice'] == true)
                     await importer.fetch(link.text);
                 }
-                if (v == 'Delete' &&
-                    await confirm(
-                      'Delete playlist?',
-                      activeList.substring(5),
-                    )) {
+                if (v == 'Delete' && await confirm('Delete playlist?', name)) {
                   await db.put(activeList, null);
                   activeList = '';
                 }
@@ -614,7 +626,7 @@ extension _Library on _HomeState {
                   if (folder == null) return;
                   final path = p.join(
                     folder,
-                    '${safe(activeList.substring(5))}.${v == "Text" ? "txt" : v.toLowerCase()}',
+                    '${safe(name)}.${v == "Text" ? "txt" : v.toLowerCase()}',
                   );
                   if (await File(path).exists() &&
                       !await confirm('Overwrite?', path))
@@ -649,17 +661,28 @@ extension _Library on _HomeState {
           }),
         ),
         button('Save queue', Icons.add, () => run(() => saveList(d.ids))),
+        button(
+          'Smart playlist',
+          Icons.auto_awesome,
+          () => run(() => editSmart()),
+        ),
       ]),
       heading('Your playlists'),
       if (lists.isEmpty)
         const Text('Add songs from the library or save your queue.'),
       for (final k in lists)
         ListTile(
-          leading: db.list(k).isEmpty
+          leading: k.startsWith('smart:')
+              ? const Icon(Icons.auto_awesome)
+              : db.list(k).isEmpty
               ? const Icon(Icons.queue_music)
               : art(db.list(k).first, 48),
-          title: Text(k.substring(5)),
-          subtitle: Text('${db.list(k).length} tracks'),
+          title: Text(k.substring(k.startsWith('smart:') ? 6 : 5)),
+          subtitle: Text(
+            k.startsWith('smart:')
+                ? 'Smart · Rules · ${db.data[k]!['rules'].length}'
+                : '${db.list(k).length} tracks',
+          ),
           trailing: Icon(
             db.data[k]!['pin'] == true ? Icons.push_pin : Icons.chevron_right,
           ),

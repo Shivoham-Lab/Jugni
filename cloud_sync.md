@@ -10,7 +10,8 @@ For the simplest setup, use **Nextcloud with WebDAV**. If you already manage an 
 | --- | --- |
 | Playlists, favorites, play history, settings, display edits, saved mixes, recipes and cached lyrics | Included when you sync |
 | Audio files | Uploaded only for folders checked under **Upload**. Start with a small Windows folder. |
-| Android folders chosen through the system picker | Read locally. These folders cannot be selected for upload. Android can download audio uploaded from Windows. |
+| Android folders chosen through the system picker | Check **Upload** beside the folder to mirror it. Allow temporary space for a copy of the largest song. The folder permission stays local. |
+| Smart playlists and keyboard shortcuts | Smart rules sync. Keyboard shortcuts stay on each device. |
 | Local folder permissions, queue, timers, undo history and connection details | Stay on the device |
 
 Playlists contain track IDs. Windows identifies scanned audio by file contents, Android document folders use document IDs, and YouTube imports use video IDs. The same recording can have different IDs on different devices. To play Windows tracks on Android without relying on matching local IDs, enable audio upload on Windows first.
@@ -65,7 +66,7 @@ Other WebDAV servers need HTTPS, Basic authentication, and GET, PUT and DELETE a
 }
 ```
 
-Bucket listing lets S3 return [404 for a missing object](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html) on first sync. This permission exposes object names across the bucket, which is why a dedicated bucket is preferable. Jugni needs deletion rights only for its temporary connection probes.
+Bucket listing lets S3 return [404 for a missing object](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html) on first sync. This permission exposes object names across the bucket, which is why a dedicated bucket is preferable. Jugni needs deletion rights for temporary probes and any cleanup you request.
 
 | Jugni field | Example or value |
 | --- | --- |
@@ -83,13 +84,17 @@ Jugni uses [path-style requests](https://docs.aws.amazon.com/AmazonS3/latest/use
 
 1. Decide on encryption **before the first sync**. For encrypted storage, generate a long, unique passphrase and save it separately from the provider credentials. Enter exactly the same **Encryption secret** on each device. Leaving it blank stores readable payloads. There is no passphrase recovery. To change encryption, start in a fresh prefix and keep the old one backed up.
 2. Select **Test connection**. Jugni writes a temporary probe, reads it back and deletes it. **Connected** saves the configuration locally and enables scheduled sync. A successful probe does not verify the passphrase for an existing library.
-3. On the first device, create a small test playlist. For audio transfer, use **Settings → Library → Add folder** on Windows, then check **Upload** beside that folder under **Self-hosted sync**. Every eligible song in a checked folder can be uploaded.
+3. On the first device, create a small test playlist. For audio transfer, use **Settings → Library → Add folder** on Windows or Android, then check **Upload** beside that folder under **Self-hosted sync**. Every eligible song in a checked folder can be uploaded.
 4. Select **Sync now**. Wait for **Synced** and check **Last sync**. The provider should contain `jugni/library.json` and, if enabled, audio objects with long hash names. Do not rename or edit these objects.
 5. On the second device, enter the same provider location, prefix and encryption secret. Use that device's credentials. Select **Test connection**, then **Sync now**. Check that the playlist appears. For uploaded audio, use **Make available offline** or play a cloud track to download it. Test one track before uploading your entire collection.
 
 ## Ongoing use and troubleshooting
 
-**Sync at launch and every 30 minutes** runs while the app is active. It cannot sync after the process exits. Automatic local folder detection and cloud sync have separate schedules. Use **Sync now** before switching devices. Avoid editing the same playlist simultaneously because the newest whole record wins.
+**Sync at launch and every 30 minutes** runs while Jugni is active. To include closed sessions, enable **Allow scheduled sync after closing Jugni**. Windows registers a per-user scheduled task while you are signed in. Turn the option off before moving the executable. Android uses a periodic system job that may be deferred by battery restrictions or a force stop. Closed sessions sync the saved index. Open Jugni to scan new files. Wi-Fi and external power checks apply at the start of scheduled runs. **Sync now** bypasses both checks.
+
+Update every device before uploading large songs. Files above 8 MiB use numbered objects. Retry an interrupted transfer with **Sync now** or **Make available offline**. Keep the same prefix, encryption settings and source file. Use **Clean old uploads** on the uploading device to delete unused versions after replacing audio. Pause all other clients first and back up your files. The cleanup only considers objects recorded as replaced by this device. It skips files still referenced by the library. **Disconnect** forgets credentials and clears upload selections. Local and remote copies remain.
+
+Use **Sync now** before switching devices. Avoid editing the same playlist simultaneously because the newest whole record wins.
 
 | Symptom | What to check |
 | --- | --- |
@@ -97,7 +102,7 @@ Jugni uses [path-style requests](https://docs.aws.amazon.com/AmazonS3/latest/use
 | 401 or 403 | Check the app password or key pair, system clock, region and permissions. A probe needs delete access. First S3 sync also needs the missing-object response described above. |
 | 404 or 409 on upload | Check that the WebDAV folder exists or that the bucket and prefix match the policy. |
 | 412 | A conflicting update may have reached the provider. Sync again on one device at a time. |
-| Connected but no music | Check **Upload** on Windows and run **Sync now** on the source, then the receiving device. |
+| Connected but no music | Check **Upload** on the source device and run **Sync now** on the source, then the receiving device. |
 | Decryption fails | Stop syncing. Check the exact location and original encryption secret before making any changes. |
 
-To pause transfers, disable scheduled sync and uncheck upload folders. To disconnect a device, revoke its app password or access key at the provider. Removing a local song, disabling uploads or removing a cached download does not clean old audio objects out of cloud storage. Keep independent backups. See [Sync format and limits](docs/SYNC_FORMAT.md) for conflict handling, memory use and encryption details.
+To pause transfers, disable scheduled sync and uncheck upload folders. To disconnect a device, use **Disconnect** and revoke its app password or access key at the provider. Removing a local song, disabling uploads or removing a cached download does not clean old audio objects out of cloud storage. Keep independent backups. See [Sync format and limits](docs/SYNC_FORMAT.md) for conflict handling, memory use and encryption details.

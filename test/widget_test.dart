@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' as mk;
@@ -37,6 +38,37 @@ class MemoryStore extends Store {
 }
 
 void main() {
+  testWidgets(
+    'Restored shortcut works after navigation without a focused button',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final store = MemoryStore();
+      store.data['local'] = {
+        'updates': false,
+        'download': 'music',
+        'notice': true,
+        'shortcuts': {
+          'Search': [LogicalKeyboardKey.f8.keyId, false, false, false],
+        },
+      };
+      final deck = Deck(store, player: TestPlayer());
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(value: deck, child: const Jugni()),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(icons[1]).last);
+      await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.f8);
+      await tester.pumpAndSettle();
+      expect(find.text('Choose folder'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets('Windows mute, shuffle and removing an earlier queue item', (
     tester,
   ) async {
@@ -177,6 +209,19 @@ void main() {
         await tester.tap(find.byIcon(icons[i]).last);
         await tester.pumpAndSettle();
         expect(find.text(pages[i]), findsWidgets);
+        if (i == 1) {
+          await tester.tap(find.text('Smart playlist'));
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(TextFormField).first, 'Mix');
+          await tester.enterText(find.byType(TextFormField).at(1), 'Singer');
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Save').last);
+          await tester.pumpAndSettle();
+          expect(find.text('Edit rules'), findsOneWidget);
+          expect(store.data['smart:Mix']!['rules'][0]['value'], 'Singer');
+          await tester.tap(find.byTooltip('All playlists'));
+          await tester.pumpAndSettle();
+        }
         if (i == 2) {
           // Supply a local preview without launching yt-dlp or using the network.
           final dynamic home = tester.state(find.byType(Home));
@@ -227,6 +272,23 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      await reveal(find.text('Keyboard shortcuts'));
+      await reveal(find.text('Search').last);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Already assigned'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f8);
+      await tester.pumpAndSettle();
+      await reveal(find.text('Save').last);
+      expect(
+        store.local['shortcuts']['Search'][0],
+        LogicalKeyboardKey.f8.keyId,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.f8);
+      await tester.pumpAndSettle();
+      expect(find.text('Choose folder'), findsOneWidget);
+      await tester.tap(find.byIcon(icons[5]).last);
+      await tester.pumpAndSettle();
       await reveal(find.text('Evergreen'));
       expect(store.prefs['background'], 0xff071e19);
       await reveal(find.text('Background  #071E19'));
