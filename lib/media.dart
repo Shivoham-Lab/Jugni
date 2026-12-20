@@ -173,6 +173,59 @@ Future<RowData> inspect(String path, String root) async {
 String identity(String path) => sha256.convert(utf8.encode(path)).toString();
 Future<String> fileId(String path) async =>
     (await sha256.bind(File(path).openRead()).first).toString();
+
+class FolderMonitor {
+  FolderMonitor(this.changed);
+  final void Function() changed;
+  final _active = <String, StreamSubscription<FileSystemEvent>>{};
+  Timer? _batch, _fallback;
+  bool _closed = false;
+
+  void watch(String path) {
+    if (_closed || _active.containsKey(path)) return;
+    // A disconnected drive or an overflowing OS event buffer can end a stream.
+    // Reconcile periodically and reattach during the next scan.
+    _fallback ??= Timer.periodic(const Duration(minutes: 1), (_) => changed());
+    late final StreamSubscription<FileSystemEvent> sub;
+    void ended() {
+      if (_active[path] == sub) _active.remove(path);
+    }
+
+    sub = Directory(path)
+        .watch(recursive: true)
+        .listen(
+          (event) {
+            if (_closed || _active[path] != sub) return;
+            _batch?.cancel();
+            _batch = Timer(const Duration(milliseconds: 800), changed);
+          },
+          onDone: ended,
+          onError: (Object _) => ended(),
+          cancelOnError: true,
+        );
+    _active[path] = sub;
+  }
+
+  Future<void> remove(String path) async {
+    await _active.remove(path)?.cancel();
+    if (_active.isEmpty) {
+      _fallback?.cancel();
+      _fallback = null;
+      _batch?.cancel();
+    }
+  }
+
+  void dispose() {
+    _closed = true;
+    _batch?.cancel();
+    _fallback?.cancel();
+    for (final sub in _active.values.toList()) {
+      sub.cancel();
+    }
+    _active.clear();
+  }
+}
+
 Future<void> scanFolder(
   String folder,
   Store store,
@@ -207,10 +260,13 @@ Future<void> scanFolder(
       port.close();
       break;
     }
-    if (msg is String) throw Exception(msg);
+    if (msg is String) {
+      port.close();
+      throw FileSystemException(msg, folder);
+    }
     final String path = msg[0];
     if (count++ % 20 == 0) status('Scanning $count · ${p.basename(folder)}');
-    final key = known[path];
+    final key = known.remove(path);
     final old = store.data[key];
     if (old != null &&
         old['size'] == msg[1] &&
@@ -226,7 +282,8 @@ Future<void> scanFolder(
       }
       final row = await inspect(path, store.root);
       final id = key ?? 'song:${await fileId(path)}';
-      await store.put(id, {...row, 'added': old?['added'] ?? row['added']});
+      final prior = store.data[id];
+      await store.put(id, {...row, 'added': prior?['added'] ?? row['added']});
     } catch (e) {
       await store.put(key ?? 'song:${identity(path)}', {
         'path': path,
@@ -250,7 +307,11 @@ Future<void> scanFolder(
     }
   }
   for (final e in known.entries) {
-    if (p.isWithin(folder, e.key) && !await File(e.key).exists())
+    final current = store.data[e.value];
+    if (current?['path'] == e.key &&
+        current?['missing'] != true &&
+        p.isWithin(folder, e.key) &&
+        !await File(e.key).exists())
       await store.patch(e.value, {'missing': true});
   }
 }

@@ -1,18 +1,35 @@
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 import 'package:provider/provider.dart';
 import 'package:jugni/main.dart';
+import 'package:jugni/media.dart';
 import 'package:jugni/importer.dart';
 import 'package:jugni/player.dart';
 import 'package:jugni/store.dart';
 
 class TestPlayer extends Fake implements mk.Player {
+  double volume = 85;
+  @override
+  Future<void> setVolume(double value) async {
+    volume = value;
+  }
+
   @override
   mk.PlayerState get state => const mk.PlayerState();
 }
 
 class MemoryStore extends Store {
+  @override
+  Future<void> put(
+    String id,
+    Map<String, dynamic>? value, {
+    Map<String, dynamic>? remote,
+  }) async {
+    data[id] = value!;
+  }
+
   @override
   Future<void> patch(String id, Map<String, dynamic> values) async {
     data[id] = {...?data[id], ...values};
@@ -20,6 +37,124 @@ class MemoryStore extends Store {
 }
 
 void main() {
+  testWidgets('Windows mute, shuffle and removing an earlier queue item', (
+    tester,
+  ) async {
+    final store = MemoryStore();
+    store.data['local'] = {
+      'updates': false,
+      'download': 'music',
+      'notice': true,
+    };
+    for (final id in ['one', 'two', 'three']) {
+      store.data['song:$id'] = {'title': id, 'path': '$id.mp3'};
+    }
+    final player = TestPlayer();
+    final deck = Deck(store, player: player)
+      ..ids = ['song:one', 'song:two', 'song:three']
+      ..index = 1
+      ..position = 42
+      ..shuffle = true;
+    for (var i = 0; i < 50; i++) {
+      expect(deck.nextIndex, isNot(1));
+    }
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(value: deck, child: const Jugni()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Mute'));
+    await tester.pumpAndSettle();
+    expect(player.volume, 0);
+    await tester.tap(find.byTooltip('Unmute'));
+    await tester.pumpAndSettle();
+    expect(player.volume, 85);
+    await tester.tap(find.byTooltip('Queue').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Remove').first);
+    await tester.pumpAndSettle();
+    expect(deck.id, 'song:two');
+    expect(deck.position, 42);
+    expect(deck.index, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('Windows library updates while the player stays open', (
+    tester,
+  ) async {
+    final store = MemoryStore();
+    store.data['local'] = {
+      'updates': false,
+      'download': 'music',
+      'notice': true,
+    };
+    final deck = Deck(store, player: TestPlayer());
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(value: deck, child: const Jugni()),
+    );
+    await tester.pumpAndSettle();
+    late Directory temp;
+    late File track;
+    Future<void> waitFor(bool present) async {
+      for (var i = 0; i < 80; i++) {
+        final found = store
+            .keys('song:')
+            .any(
+              (id) =>
+                  store.data[id]!['missing'] != true &&
+                  store.data[id]!['title'] == 'Live test',
+            );
+        if (found == present) return;
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      }
+      fail('Expected live track visibility: $present');
+    }
+
+    final rescan = tester.widget<IconButton>(
+      find.widgetWithIcon(IconButton, Icons.refresh),
+    );
+    await tester.runAsync(() async {
+      temp = await Directory.systemTemp.createTemp('jugni-ui-');
+      store.root = temp.path;
+      final folder = await Directory('${temp.path}/Music').create();
+      store.local['folders'] = [folder.path];
+      // Start monitoring once, just as when loading a previously selected folder.
+      rescan.onPressed!();
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      track = File('${folder.path}/live.mp3');
+      await ff([
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=duration=1',
+        '-metadata',
+        'title=Live test',
+        track.path,
+      ]);
+      await waitFor(true);
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Live test'), findsOneWidget);
+    await tester.tap(find.byTooltip('Sort tracks'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getCenter(find.text('Title')));
+    await tester.pumpAndSettle();
+    expect(store.prefs['libraryOrder'], 'Title');
+    await tester.runAsync(() async {
+      await track.delete();
+      await waitFor(false);
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Live test'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() => temp.delete(recursive: true));
+  }, skip: !Platform.isWindows || !const bool.hasEnvironment('JUGNI_TEST_BIN'));
   for (final width in [390.0, 1200.0]) {
     testWidgets('library and navigation at $width', (tester) async {
       tester.view.physicalSize = Size(width, 800);

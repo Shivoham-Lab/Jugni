@@ -7,7 +7,7 @@ extension _Library on _HomeState {
         ...db.keys('cloud:').map((k) => k.substring(6)),
       }.where((id) {
         final s = d.song(id);
-        return !(s['tree'] != null && s['missing'] == true) &&
+        return s['missing'] != true &&
             s['hidden'] != true &&
             s['project'] != true &&
             s['error'] == null;
@@ -73,12 +73,11 @@ extension _Library on _HomeState {
           }
           continue;
         }
-        await scanFolder(dir, db, say);
-        if (Platform.isWindows && !watching.containsKey(dir)) {
-          watching[dir] = Directory(dir).watch(recursive: true).listen((_) {
-            debounce?.cancel();
-            debounce = Timer(const Duration(seconds: 2), () => run(scan));
-          }, onError: (Object e) => say('$e'));
+        try {
+          if (Platform.isWindows) watching.watch(dir);
+          await scanFolder(dir, db, progress);
+        } on FileSystemException {
+          warnings.add('Folder unavailable: $dir');
         }
       }
       if (!automatic || message == scanReport) {
@@ -218,11 +217,14 @@ extension _Library on _HomeState {
         (a, b) => (d.song(b)['added'] ?? 0).compareTo(d.song(a)['added'] ?? 0),
       );
     }
-    if (view == 'Recently played')
+    if (view == 'Recently played') {
+      final available = ids.toSet();
       ids = (db.keys('play:').toList()..sort()).reversed
           .map((k) => db.data[k]!['id'] as String)
+          .where(available.contains)
           .toSet()
           .toList();
+    }
     if (view == 'Most played' || view == 'Never played') {
       final c = counts();
       ids.retainWhere((id) => c.containsKey(id) == (view == 'Most played'));
@@ -248,6 +250,28 @@ extension _Library on _HomeState {
         : (ids.map(category).toSet().toList()..sort());
     if (key != null && group.isNotEmpty)
       ids.retainWhere((id) => category(id) == group);
+    final sortable = ![
+      'Recently added',
+      'Recently played',
+      'Most played',
+    ].contains(view);
+    final order = prefs['libraryOrder'] ?? 'Default';
+    if (sortable && order != 'Default') {
+      final values = <String, Comparable>{
+        for (final id in ids)
+          id: switch (order) {
+            'Artist' => d.artist(id).toLowerCase(),
+            'Album' => (d.song(id)['album'] ?? '').toString().toLowerCase(),
+            'Duration' => d.song(id)['length'] ?? 0,
+            'Newest' => -(d.song(id)['added'] ?? 0),
+            _ => d.title(id).toLowerCase(),
+          },
+      };
+      ids.sort((a, b) {
+        final cmp = values[a]!.compareTo(values[b]);
+        return cmp == 0 ? d.title(a).compareTo(d.title(b)) : cmp;
+      });
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -356,6 +380,27 @@ extension _Library on _HomeState {
               Expanded(child: Text('${ids.length} items')),
               if (!showBanner && view != 'Projects' && view != 'Problem files')
                 button('Play all', Icons.play_arrow, () => d.load(ids)),
+              if (sortable)
+                PopupMenuButton<String>(
+                  tooltip: 'Sort tracks',
+                  icon: const Icon(Icons.sort),
+                  onSelected: (value) => setting('libraryOrder', value),
+                  itemBuilder: (_) => [
+                    for (final value in [
+                      'Default',
+                      'Title',
+                      'Artist',
+                      'Album',
+                      'Duration',
+                      'Newest',
+                    ])
+                      CheckedPopupMenuItem(
+                        value: value,
+                        checked: order == value,
+                        child: Text(value),
+                      ),
+                  ],
+                ),
               icon(
                 Icons.text_fields,
                 'Show filenames',
@@ -662,9 +707,14 @@ extension _Library on _HomeState {
         child: ReorderableListView.builder(
           itemCount: d.ids.length,
           onReorderItem: (a, b) {
-            final current = d.id;
             d.ids.insert(b, d.ids.removeAt(a));
-            d.index = d.ids.indexOf(current!);
+            if (d.index == a) {
+              d.index = b;
+            } else if (a < d.index && b >= d.index) {
+              d.index--;
+            } else if (a > d.index && b <= d.index) {
+              d.index++;
+            }
             d.save();
             update();
           },
@@ -678,9 +728,11 @@ extension _Library on _HomeState {
               'Remove',
               () => run(() async {
                 d.ids.removeAt(i);
-                if (i < d.index) d.index--;
-                if (i == d.index && d.ids.isNotEmpty)
-                  await d.open(i % d.ids.length);
+                if (i < d.index) {
+                  d.index--;
+                } else if (i == d.index && d.ids.isNotEmpty) {
+                  await d.open(i % d.ids.length, start: d.engine.state.playing);
+                }
                 if (d.ids.isEmpty) {
                   await d.stop();
                   d.index = 0;
