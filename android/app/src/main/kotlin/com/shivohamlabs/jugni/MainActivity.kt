@@ -72,6 +72,10 @@ class MainActivity : AudioServiceActivity() {
                         else -> error("Unknown operation")
                     }
                     runOnUiThread { result.success(value) }
+                } catch (e: LinkageError) {
+                    // Initialization failures in optional media tools must not kill playback.
+                    val cause = e.cause ?: e
+                    runOnUiThread { result.error("media_init", cause.toString().takeLast(500), null) }
                 } catch (e: Exception) {
                     runOnUiThread { result.error("media",e.message?.takeLast(500),null) }
                 } finally {
