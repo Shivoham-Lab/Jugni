@@ -3,6 +3,7 @@ part of 'main.dart';
 extension _Tools on _HomeState {
   Widget imports() {
     final imp = importer;
+    final selectedCount = imp.selectedRows.length;
     if (db.local['notice'] != true) return const Text(notice);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -45,26 +46,48 @@ extension _Tools on _HomeState {
             button('Pause', Icons.pause, () => imp.interrupt(true)),
             button('Cancel', Icons.stop, () => imp.interrupt(false)),
           ] else if (imp.rows.isNotEmpty)
-            button(
-              imp.paused ? 'Resume' : 'Download',
-              Icons.download,
-              () => run(() async {
-                if (Platform.isAndroid) await Permission.notification.request();
-                await imp.download(download, (id) async {
-                  final recipe = db.data['recipe:Auto']?['steps'];
-                  if (recipe != null)
-                    await applyChanges(db, {id: calculate(id, recipe)}, false);
-                  await cacheWords(id);
-                });
-              }),
+            FilledButton.tonalIcon(
+              label: Text(imp.paused ? 'Resume' : 'Download'),
+              icon: const Icon(Icons.download, size: 18),
+              onPressed: selectedCount == 0
+                  ? null
+                  : () => run(() async {
+                      if (Platform.isAndroid)
+                        await Permission.notification.request();
+                      await imp.download(download, (id) async {
+                        final recipe = db.data['recipe:Auto']?['steps'];
+                        if (recipe != null)
+                          await applyChanges(db, {
+                            id: calculate(id, recipe),
+                          }, false);
+                        await cacheWords(id);
+                      });
+                    }),
             ),
         ]),
         Text(imp.status, maxLines: 2),
         if (imp.rows.isNotEmpty) ...[
+          if (imp.rows.length > 1)
+            wrap([
+              TextButton(
+                onPressed: imp.busy || selectedCount == imp.rows.length
+                    ? null
+                    : () => imp.selectAll(true),
+                child: const Text('Select all'),
+              ),
+              TextButton(
+                onPressed: imp.busy || selectedCount == 0
+                    ? null
+                    : () => imp.selectAll(false),
+                child: const Text('Deselect all'),
+              ),
+              Text('$selectedCount selected'),
+            ]),
           LinearProgressIndicator(
-            value:
-                imp.rows.where((r) => r['progress'] == 1).length /
-                imp.rows.length,
+            value: selectedCount == 0
+                ? 0
+                : imp.selectedRows.where((r) => r['progress'] == 1).length /
+                      selectedCount,
           ),
           Expanded(
             child: ListView.builder(

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 import 'package:provider/provider.dart';
 import 'package:jugni/main.dart';
+import 'package:jugni/importer.dart';
 import 'package:jugni/player.dart';
 import 'package:jugni/store.dart';
 
@@ -41,6 +42,37 @@ void main() {
         await tester.tap(find.byIcon(icons[i]).last);
         await tester.pumpAndSettle();
         expect(find.text(pages[i]), findsWidgets);
+        if (i == 2) {
+          // Supply a local preview without launching yt-dlp or using the network.
+          final dynamic home = tester.state(find.byType(Home));
+          final Importer importer = home.importer;
+          importer.rows = [
+            for (var n = 1; n <= 5; n++)
+              {'index': n, 'title': 'Video $n', 'selected': true},
+          ];
+          importer.changed();
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Deselect all'));
+          await tester.pumpAndSettle();
+          expect(find.text('0 selected'), findsOneWidget);
+          expect(
+            tester
+                .widget<FilledButton>(
+                  find.ancestor(
+                    of: find.text('Download'),
+                    matching: find.bySubtype<FilledButton>(),
+                  ),
+                )
+                .onPressed,
+            isNull,
+          );
+          await tester.tap(find.text('1. Video 1'));
+          await tester.pumpAndSettle();
+          expect(find.text('1 selected'), findsOneWidget);
+          await tester.tap(find.text('Select all'));
+          await tester.pumpAndSettle();
+          expect(find.text('5 selected'), findsOneWidget);
+        }
       }
       Future<void> reveal(Finder item) async {
         await tester.ensureVisible(item);
