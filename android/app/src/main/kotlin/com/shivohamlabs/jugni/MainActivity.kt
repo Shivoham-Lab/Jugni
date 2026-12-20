@@ -27,7 +27,17 @@ class DownloadService : Service() {
     }
 }
 class MainActivity : AudioServiceActivity() {
-    private val library by lazy { MusicFolders(this) }
+    private lateinit var library: MusicFolders
+
+    override fun onResume() {
+        super.onResume()
+        if (::library.isInitialized) library.startWatching()
+    }
+
+    override fun onPause() {
+        if (::library.isInitialized) library.stopWatching()
+        super.onPause()
+    }
 
     @Deprecated("Required by the Flutter activity result bridge")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -37,8 +47,9 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
-        MethodChannel(engine.dartExecutor.binaryMessenger, "jugni/folders")
-            .setMethodCallHandler(library)
+        val folders = MethodChannel(engine.dartExecutor.binaryMessenger, "jugni/folders")
+        library = MusicFolders(this, folders)
+        folders.setMethodCallHandler(library)
         val channel = MethodChannel(engine.dartExecutor.binaryMessenger,"jugni/tools")
         channel.setMethodCallHandler { call, result ->
             thread {

@@ -2,20 +2,71 @@ package com.shivohamlabs.jugni
 
 import android.app.Activity
 import android.content.Intent
+import android.database.ContentObserver
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.provider.MediaStore
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.ArrayDeque
 import kotlin.concurrent.thread
 
-class MusicFolders(private val activity: Activity) : MethodChannel.MethodCallHandler {
+class MusicFolders(private val activity: Activity, private val channel: MethodChannel) : MethodChannel.MethodCallHandler {
     companion object { const val PICK = 0x4a47 }
     private val resolver = activity.contentResolver
     private var pending: MethodChannel.Result? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var watching = false
+    private val refresh = Runnable {
+        if (watching) channel.invokeMethod("changed", null)
+    }
+    private val observer = object : ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) {
+            if (!watching) return
+            handler.removeCallbacks(refresh)
+            handler.postDelayed(refresh, 1200)
+        }
+    }
+
+    // Some providers don't publish change notifications for direct file copies.
+    // Check those too, but only while the activity is in the foreground.
+    private val fallback = object : Runnable {
+        override fun run() {
+            if (!watching) return
+            channel.invokeMethod("check", null)
+            handler.postDelayed(this, 30000)
+        }
+    }
+
+    fun startWatching() {
+        if (watching) return
+        watching = true
+        val sources = resolver.persistedUriPermissions
+            .filter { it.isReadPermission && DocumentsContract.isTreeUri(it.uri) }
+            .map { it.uri } + MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        for (source in sources) {
+            try {
+                resolver.registerContentObserver(source, true, observer)
+            } catch (_: SecurityException) {
+                // Folder access alone is sufficient for the fallback scan.
+            }
+        }
+        handler.postDelayed(refresh, 500)
+        handler.postDelayed(fallback, 30000)
+    }
+
+    fun stopWatching() {
+        if (!watching) return
+        watching = false
+        handler.removeCallbacks(refresh)
+        handler.removeCallbacks(fallback)
+        resolver.unregisterContentObserver(observer)
+    }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         if (call.method == "pick") {
@@ -86,6 +137,10 @@ class MusicFolders(private val activity: Activity) : MethodChannel.MethodCallHan
             if (!seen.add(parent)) continue
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent)
             checkNotNull(resolver.query(children, columns, null, null, null)).use { cursor ->
+                check(!cursor.extras.getBoolean(DocumentsContract.EXTRA_LOADING) &&
+                    cursor.extras.getString(DocumentsContract.EXTRA_ERROR) == null) {
+                    "Incomplete folder listing"
+                }
                 while (cursor.moveToNext()) {
                     val id = cursor.getString(0) ?: continue
                     val name = cursor.getString(1) ?: continue

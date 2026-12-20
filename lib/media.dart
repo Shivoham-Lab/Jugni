@@ -20,10 +20,12 @@ String folderLabel(String path) => path.startsWith('content://')
 Future<int> scanTree(
   String tree,
   Store store,
-  void Function(String) status,
-) async {
+  void Function(String) status, {
+  bool Function()? active,
+}) async {
   final files = await musicFolders.invokeListMethod<dynamic>('list', tree);
   if (files == null) throw Exception('Folder unavailable');
+  if (active?.call() == false) return 0;
   final known = <String, String>{};
   final stale = <String>{};
   for (final id in store.keys('song:')) {
@@ -64,6 +66,7 @@ Future<int> scanTree(
     } on PlatformException {
       // Missing or unsupported tags must not hide playable audio.
     }
+    if (active?.call() == false) return count;
     await store.put(id, {
       ...file,
       'tree': tree,

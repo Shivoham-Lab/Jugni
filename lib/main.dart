@@ -172,7 +172,9 @@ class _HomeState extends State<Home> {
       group = '',
       activeList = '',
       download = '';
-  bool scanning = false, scanAgain = false, syncing = false;
+  bool scanning = false, syncing = false;
+  bool? pendingAutoScan;
+  String? scanReport;
   final search = TextEditingController(),
       link = TextEditingController(),
       focus = FocusNode();
@@ -198,6 +200,15 @@ class _HomeState extends State<Home> {
   void initState() {
     super.initState();
     view = prefs['startView'] ?? 'Songs';
+    if (Platform.isAndroid) {
+      musicFolders.setMethodCallHandler((call) async {
+        if (!mounted || folders.isEmpty) return;
+        if (call.method == 'check' && scanning) return;
+        if (call.method == 'changed' || call.method == 'check') {
+          await scan(automatic: true);
+        }
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       d.prepareTrack = prepare;
       run(() async {
@@ -220,6 +231,7 @@ class _HomeState extends State<Home> {
 
   @override
   void dispose() {
+    if (Platform.isAndroid) musicFolders.setMethodCallHandler(null);
     for (final sub in watching.values) {
       sub.cancel();
     }
