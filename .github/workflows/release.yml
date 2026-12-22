@@ -30,6 +30,8 @@ jobs:
           flutter build windows
           if ($LASTEXITCODE) { exit 1 }
           ./tools/bundle.ps1
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" tools/Jugni.iss
+          if ($LASTEXITCODE) { exit 1 }
           Compress-Archive build/windows/x64/runner/Release/* Jugni-windows.zip
       - if: runner.os == 'Linux'
         id: android
@@ -56,6 +58,7 @@ jobs:
           name: ${{ runner.os }}
           path: |
             Jugni-windows.zip
+            build/Jugni-Setup-x64.exe
             build/app/outputs/flutter-apk/*release.apk
           if-no-files-found: error
   publish:
@@ -71,4 +74,5 @@ jobs:
           generate_release_notes: true
           files: |
             packages/**/*.zip
+            packages/**/Jugni-Setup-x64.exe
             packages/**/*.apk

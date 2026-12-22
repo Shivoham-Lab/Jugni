@@ -203,27 +203,52 @@ extension _Settings on _HomeState {
         title: Text(folderLabel(dir)),
         trailing: icon(
           Icons.remove_circle_outline,
-          'Stop scanning',
+          'Remove folder',
           () => run(() async {
+            if (!await confirm(
+              'Remove folder?',
+              'Remove ${folderLabel(dir)} and its songs from this device’s library? Files stay on disk. Add the folder again to restore them.',
+              'Remove',
+            ))
+              return;
+            await db.forgetFolder(dir);
             await watching.remove(dir);
-            if ((db.local['mirror'] ?? []).contains(dir)) {
-              await setting(
-                'mirror',
-                List<String>.from(db.local['mirror'])..remove(dir),
-                local: true,
-              );
-            }
-            await setting('folders', folders..remove(dir), local: true);
+            await refreshAfterRemoval();
             if (dir.startsWith('content://')) {
-              for (final id in db.keys('song:').toList()) {
-                if (db.data[id]?['tree'] == dir) {
-                  await db.patch(id, {'missing': true});
-                }
-              }
               await musicFolders.invokeMethod<void>('release', dir);
+              if (folders.isNotEmpty) await scan(automatic: true);
             }
+            say('Folder removed · Files kept');
           }),
         ),
+      ),
+    if ((db.local['removedSongs'] as Map?)?.isNotEmpty == true)
+      ExpansionTile(
+        title: const Text('Removed songs'),
+        children: [
+          for (final id
+              in (db.local['removedSongs'] as Map).keys.cast<String>())
+            ListTile(
+              title: Text(d.title(id)),
+              subtitle: Text(d.artist(id)),
+              trailing: TextButton(
+                child: const Text('Restore'),
+                onPressed: () => run(() async {
+                  await setting(
+                    'removedSongs',
+                    Map<String, dynamic>.from(db.local['removedSongs'])
+                      ..remove(id),
+                    local: true,
+                  );
+                  say(
+                    db.excluded(id)
+                        ? 'Add its folder again to see this track.'
+                        : 'Song restored',
+                  );
+                }),
+              ),
+            ),
+        ],
       ),
     ListTile(
       title: const Text('Download folder'),

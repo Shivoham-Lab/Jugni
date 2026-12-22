@@ -38,6 +38,84 @@ class MemoryStore extends Store {
 }
 
 void main() {
+  test(
+    'Folder removal respects nested folders, Android grants and playlist originals',
+    () async {
+      final db = MemoryStore();
+      const tree = 'content://provider/tree/primary%3AMusic';
+      db.data['local'] = {
+        'folders': ['Music', 'Music/Keep', tree],
+        'mirror': ['Music', tree],
+      };
+      db.data['song:a'] = {'path': 'Music/Album/a.mp3'};
+      db.data['song:b'] = {'path': 'Music/Keep/b.mp3'};
+      db.data['song:c'] = {'path': 'Music2/c.mp3'};
+      db.data['song:d'] = {
+        'path': 'content://provider/document/a',
+        'tree': tree,
+      };
+      final ids = ['song:a', 'song:b', 'song:c', 'song:d'];
+      db.data['list:test'] = {'ids': ids};
+      await db.forgetFolder('Music');
+      expect(db.visibleList('list:test'), ids.skip(1));
+      await db.forgetFolder(tree);
+      expect(db.local['mirror'], isEmpty);
+      expect(db.visibleList('list:test'), ['song:b', 'song:c']);
+      expect(db.list('list:test'), ids);
+      await db.patch('local', {
+        'folders': ['Music'],
+        'removedFolders': [],
+      });
+      expect(db.visibleList('list:test'), ids);
+    },
+  );
+  testWidgets('Song menu removal survives reindex and can be restored', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 950);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final db = MemoryStore();
+    db.data['local'] = {
+      'updates': false,
+      'appUpdates': false,
+      'download': 'music',
+    };
+    db.data['song:a'] = {'title': 'Orchid', 'path': 'music/a.mp3'};
+    db.data['song:b'] = {'title': 'Rose', 'path': 'music/b.mp3'};
+    final deck = Deck(db, player: TestPlayer())
+      ..ids = ['song:a', 'song:b', 'song:a']
+      ..index = 1;
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(value: deck, child: const Jugni()),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f.first);
+      await tester.tap(f.first);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Orchid'),
+        matching: find.byType(PopupMenuButton<String>),
+      ),
+    );
+    await tap(find.text('Remove from library'));
+    await tap(find.text('Remove'));
+    expect(deck.ids, ['song:b']);
+    expect(deck.id, 'song:b');
+    await db.put('song:a', {'title': 'Orchid', 'path': 'music/a.mp3'});
+    expect(db.excluded('song:a'), true);
+    expect(find.text('Orchid'), findsNothing);
+    await tap(find.byIcon(icons[5]).last);
+    await tap(find.text('Removed songs'));
+    await tap(find.text('Restore'));
+    expect(db.excluded('song:a'), false);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets(
     'Restored shortcut works after navigation without a focused button',
     (tester) async {

@@ -157,6 +157,7 @@ class Remote {
     }
     final folders = List<String>.from(store.local['mirror'] ?? []);
     for (final id in store.keys('song:').toList()) {
+      if (store.excluded(id)) continue;
       final row = store.data[id];
       if (row == null || row['path'] is! String) continue;
       final String path = row['path'];

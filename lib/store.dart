@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:sqflite/sqflite.dart' as mobile;
@@ -73,6 +74,33 @@ class Store {
       data.keys.where((id) => id.startsWith(prefix));
   RowData get prefs => data['settings'] ?? {};
   RowData get local => data['local']!;
+  // Device-only visibility survives rescans without rewriting synced playlists.
+  bool excluded(String id) {
+    final options = data['local'];
+    if (options == null) return false;
+    if (options['removedSongs']?[id] == true) return true;
+    final List? removed = options['removedFolders'];
+    if (removed == null || removed.isEmpty) return false;
+    final row = data[id];
+    final path = row?['path'];
+    if (row?['tree'] != null) return removed.contains(row!['tree']);
+    if (path is! String || row?['url'] == true) return false;
+    bool matches(dynamic dir) =>
+        !dir.startsWith('content://') && p.isWithin(dir, path);
+    return removed.any(matches) &&
+        !(options['folders'] as List? ?? []).any(matches);
+  }
+
+  Future<void> forgetFolder(String dir) => patch('local', {
+    'folders': List<String>.from(local['folders'] ?? [])..remove(dir),
+    'mirror': List<String>.from(local['mirror'] ?? [])..remove(dir),
+    'removedFolders': {
+      ...List<String>.from(local['removedFolders'] ?? []),
+      dir,
+    }.toList(),
+  });
+
+  List<String> visibleList(String key) => list(key)..removeWhere(excluded);
   List<String> list(String key) => List<String>.from(data[key]?['ids'] ?? []);
   Map<String, RowData> export({bool backup = false}) => Map.fromEntries(
     records.entries.where(

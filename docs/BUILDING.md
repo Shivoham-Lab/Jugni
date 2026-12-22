@@ -29,6 +29,8 @@ Install Android Studio, SDK tools, platform and NDK matching Flutter. Accept the
 
 ## Release
 
+For the Windows installer, run `ISCC.exe tools/Jugni.iss` with Inno Setup 6 after bundling the Windows release. Distribute `build/Jugni-Setup-x64.exe` alongside the ZIP. The in-app updater still uses the ZIP.
+
 Automatic publication requires a configured Android signing key. Without it, CI produces testing artifacts only. For a locally signed release, upload the verified APKs and Windows ZIP together to a stable GitHub release using a three-part tag such as `v1.0.0`.
 
 The GitHub workflow builds on manual dispatch or tags matching v*. Only tags publish. Match the release tag, the version in pubspec.yaml and jugniVersion in lib/updates.dart. Increment the Android build number for each update. Review notices, signing and media redistribution terms before publishing. Jugni checks the public GitHub latest release endpoint. A private repository or a repository without a published release can return 404.

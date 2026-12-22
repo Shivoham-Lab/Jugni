@@ -52,16 +52,17 @@ Choose a music folder and press play. Jugni follows changes to your files, build
 
 ## Installation
 
-Choose a package from the [latest stable release](https://github.com/Shivoham-Lab/Jugni/releases/latest).
+**Already on 1.0.1?** Open **Settings → Updates → Check → Download & install**. Windows updates your existing folder using the portable ZIP. To switch to a Start menu installation, quit the portable copy and run the installer instead. Android keeps your library when you update a release-signed installation.
 
 | Device | Package |
 | --- | --- |
-| Windows x64 | `Jugni-windows-x64.zip` |
-| Most Android phones | `app-arm64-v8a-release.apk` |
-| Older 32-bit ARM phones | `app-armeabi-v7a-release.apk` |
-| Android x86_64 emulator | `app-x86_64-release.apk` |
+| Windows x64 installer | [Jugni-Setup-x64.exe](https://github.com/Shivoham-Lab/Jugni/releases/latest/download/Jugni-Setup-x64.exe) (from 1.0.2) |
+| Windows x64 portable | [Jugni-windows-x64.zip](https://github.com/Shivoham-Lab/Jugni/releases/latest/download/Jugni-windows-x64.zip) |
+| Most Android phones | [app-arm64-v8a-release.apk](https://github.com/Shivoham-Lab/Jugni/releases/latest/download/app-arm64-v8a-release.apk) |
+| Older 32-bit ARM phones | [app-armeabi-v7a-release.apk](https://github.com/Shivoham-Lab/Jugni/releases/latest/download/app-armeabi-v7a-release.apk) |
+| Android x86_64 emulator | [app-x86_64-release.apk](https://github.com/Shivoham-Lab/Jugni/releases/latest/download/app-x86_64-release.apk) |
 
-* Windows — extract the complete ZIP from GitHub Releases and launch jugni.exe alongside its DLLs and data directory. Install the x64 Visual C++ redistributable if required.
+* Windows — run the installer for a per-user installation with optional Start menu and desktop shortcuts. Quit older portable copies from the tray first. Launching Jugni again brings back the existing window. For portable use, extract the complete ZIP and keep jugni.exe alongside its DLLs and data directory. Install the x64 Visual C++ redistributable if required.
 * Android — choose the APK matching your CPU (usually arm64-v8a). Allow installation from the browser or file manager you used, open the APK, then revoke that installation permission. Development builds may require uninstalling a build signed with another key. Back up first.
 * Select **Add folder** to index your music. Playback and local data work without a cloud account. In Settings you can disable automatic yt-dlp updates and online lyrics. Self-hosted sync is opt-in. Use a private, dedicated location and review [the format](docs/SYNC_FORMAT.md) first.
 
@@ -86,6 +87,8 @@ The Windows library is shown above. These screens are from Jugni 1.0.1 running o
 | ![Equalizer bands](docs/screenshots/equalizer.png) | ![Cloud account and scheduling options](docs/screenshots/cloud.png) | ![Update settings and tool versions](docs/screenshots/updates.png) |
 
 ## Library and playback
+
+Choose **⋮ → Remove from library** on a song to hide it on this device, including after rescans. Use **Settings → Removed songs → Restore** to bring it back. Removing a folder in Settings also removes its songs from view unless another selected folder covers them. Add the folder again to restore it. Neither action deletes files or changes playlists on other devices.
 
 Browse by album, artist, genre or folder. Search titles and cached lyrics, queue tracks, shuffle, change playback speed, set a sleep timer or check listening statistics. Equalizer processing for local files can take a moment when a track opens.
 
@@ -115,7 +118,7 @@ Library sync and music uploads are separate. Check **Upload** beside a folder to
 
 ## Updates
 
-* **Settings → Updates** checks the latest public release from [Shivoham-Lab/Jugni](https://github.com/Shivoham-Lab/Jugni/releases). You can also open Updates from the import toolbar. **Update tools & check Jugni** updates each independently replaceable component and shows any failures. Starting with 1.0.1, Jugni checks automatically at launch and periodically while open. You can disable checks under Updates. Select **Download & install** to fetch the matching package and verify its SHA-256 against GitHub. Windows needs a writable installation folder and restarts automatically. On Android, allow installs from Jugni if prompted, return to Updates and select install again to use the cached APK. Confirm the Android installation. Users of 1.0.0 must install 1.0.1 manually once.
+* **Settings → Updates** checks the latest public release from [Shivoham-Lab/Jugni](https://github.com/Shivoham-Lab/Jugni/releases). You can also open Updates from the import toolbar. **Update tools & check Jugni** updates each independently replaceable component and shows any failures. Starting with 1.0.1, Jugni checks automatically at launch and periodically while open. You can disable checks under Updates. Select **Download & install** to fetch the matching package and verify its SHA-256 against GitHub. Windows needs a writable installation folder and restarts automatically. On Android, allow installs from Jugni if prompted, return to Updates and select install again to use the cached APK. Confirm the Android installation. If you use 1.0.0, install the latest version manually once.
 * **Windows** bundles Node.js, yt-dlp, FFmpeg and FFprobe. Updates use private copies in Jugni's application support folder. **Android** updates yt-dlp separately. Its QuickJS, Python and FFmpeg components ship in the APK. The playback engine updates with Jugni on both platforms.
 
 ## Troubleshooting
@@ -137,6 +140,7 @@ The versioned commits describe development milestones. Published packages start 
 | v0.7–v0.9 | Folder monitoring, smart playlists and Jugni Cloud |
 | v1.0 | First release |
 | v1.0.1 | In-app updates |
+| v1.0.2 | Windows installer, single-instance launch and reversible library removal |
 
 [Back to index](#index)
 

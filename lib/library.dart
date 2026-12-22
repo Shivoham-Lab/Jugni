@@ -6,6 +6,7 @@ extension _Library on _HomeState {
         ...db.keys('song:'),
         ...db.keys('cloud:').map((k) => k.substring(6)),
       }.where((id) {
+        if (db.excluded(id)) return false;
         final s = d.song(id);
         return s['missing'] != true &&
             s['hidden'] != true &&
@@ -26,8 +27,34 @@ extension _Library on _HomeState {
       group = query = '';
       search.clear();
     }
-    await setting('folders', updated.toList(), local: true);
+    await db.patch('local', {
+      'folders': updated.toList(),
+      'removedFolders': List<String>.from(db.local['removedFolders'] ?? [])
+        ..remove(dir),
+    });
+    d.refresh();
     await scan();
+  }
+
+  Future<void> refreshAfterRemoval() async {
+    selected.removeWhere(db.excluded);
+    clips.removeWhere((clip) => db.excluded(clip['id']));
+    await d.pruneRemoved();
+    d.refresh();
+  }
+
+  Future<void> removeSong(String id) async {
+    if (!await confirm(
+      'Remove from library?',
+      'Hide “${d.title(id)}” on this device, including in playlists and the queue. The file stays on disk. Restore it in Settings → Removed songs.',
+      'Remove',
+    ))
+      return;
+    await db.patch('local', {
+      'removedSongs': {...?db.local['removedSongs'] as Map?, id: true},
+    });
+    await refreshAfterRemoval();
+    say('Removed from library · File kept');
   }
 
   Future<void> scan({bool automatic = false}) async {
@@ -196,6 +223,7 @@ extension _Library on _HomeState {
     if (view == 'Projects' || view == 'Problem files')
       ids = db
           .keys('song:')
+          .where((id) => !db.excluded(id))
           .where(
             (i) => view == 'Projects'
                 ? d.song(i)['project'] == true
@@ -480,6 +508,7 @@ extension _Library on _HomeState {
               favorite(id),
               PopupMenuButton<String>(
                 onSelected: (v) => run(() async {
+                  if (v == 'Remove from library') await removeSong(id);
                   if (v == 'Edit tags') {
                     await editTags(id);
                   }
@@ -526,6 +555,7 @@ extension _Library on _HomeState {
                     'Hassle Free',
                     'Mashup Studio',
                     if (s['offline'] == true) 'Remove download',
+                    'Remove from library',
                   ])
                     PopupMenuItem(value: v, child: Text(v)),
                 ],
@@ -563,7 +593,7 @@ extension _Library on _HomeState {
     final name = activeList.split(':').skip(1).join(':');
     final ids = smart && db.data[activeList] != null
         ? smartIds(db.data[activeList]!)
-        : db.list(activeList);
+        : db.visibleList(activeList);
     if (activeList.isNotEmpty) {
       return Column(
         children: [
@@ -605,7 +635,16 @@ extension _Library on _HomeState {
                   } else {
                     ids.shuffle();
                   }
-                  await db.patch(activeList, {'ids': ids});
+                  final ordered = ids.iterator;
+                  await db.patch(activeList, {
+                    'ids': [
+                      for (final key in db.list(activeList))
+                        if (db.excluded(key))
+                          key
+                        else if (ordered.moveNext())
+                          ordered.current,
+                    ],
+                  });
                 }
                 if (v == 'Pin')
                   await db.patch(activeList, {
@@ -674,14 +713,14 @@ extension _Library on _HomeState {
         ListTile(
           leading: k.startsWith('smart:')
               ? const Icon(Icons.auto_awesome)
-              : db.list(k).isEmpty
+              : db.visibleList(k).isEmpty
               ? const Icon(Icons.queue_music)
-              : art(db.list(k).first, 48),
+              : art(db.visibleList(k).first, 48),
           title: Text(k.substring(k.startsWith('smart:') ? 6 : 5)),
           subtitle: Text(
             k.startsWith('smart:')
                 ? 'Smart · Rules · ${db.data[k]!['rules'].length}'
-                : '${db.list(k).length} tracks',
+                : '${db.visibleList(k).length} tracks',
           ),
           trailing: Icon(
             db.data[k]!['pin'] == true ? Icons.push_pin : Icons.chevron_right,
@@ -852,7 +891,9 @@ extension _Library on _HomeState {
   }
 
   Widget stats() {
-    final plays = db.keys('play:');
+    final plays = db
+        .keys('play:')
+        .where((k) => !db.excluded(db.data[k]!['id']));
     return scroll([
       heading('${songs.length} tracks'),
       Text(

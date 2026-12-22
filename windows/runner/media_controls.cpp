@@ -137,6 +137,11 @@ void MediaControls::Compact(bool enabled) {
 }
 
 bool MediaControls::Handle(UINT message, WPARAM command, LPARAM detail) {
+  static const UINT activate = RegisterWindowMessageW(L"Shivoham.Jugni.Player");
+  if (activate && message == activate && window_) {
+    message = kCommand;
+    command = ShowPlayer;
+  }
   if (message == WM_SYSCOMMAND) {
     const auto action = command & 0xfff0;
     if (action == SC_MINIMIZE && auto_mini_ && !compact_) {

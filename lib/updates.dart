@@ -9,7 +9,7 @@ import 'core.dart';
 import 'media.dart';
 part 'app_update.dart';
 
-const jugniVersion = '1.0.1';
+const jugniVersion = '1.0.2';
 const releaseRepo = 'Shivoham-Lab/Jugni';
 const nodeBase = 'https://nodejs.org/dist/latest-v24.x';
 const ffArchive =

@@ -186,6 +186,7 @@ class Deck extends BaseAudioHandler with ChangeNotifier {
     if (db.prefs['resume'] != false) {
       ids = db.list('queue');
       index = db.data['queue']?['index'] ?? 0;
+      await pruneRemoved();
       if (id != null &&
           db.data[id] != null &&
           ext(db.data[id]!['path']) != 'pcm') {
@@ -330,7 +331,8 @@ class Deck extends BaseAudioHandler with ChangeNotifier {
     for (var i = 0; i < tracks.length; i++) {
       final key = tracks[i];
       final item = db.data[key] ?? db.data['cloud:$key'];
-      if (item == null ||
+      if (db.excluded(key) ||
+          item == null ||
           item['project'] == true ||
           item['missing'] == true ||
           item['error'] != null)
@@ -435,6 +437,22 @@ class Deck extends BaseAudioHandler with ChangeNotifier {
       'replaygain',
       db.prefs['gain'] == true ? 'track' : 'no',
     );
+  }
+
+  Future<void> pruneRemoved() async {
+    if (!ids.any(db.excluded)) return;
+    final current = id;
+    final before = ids.take(index).where(db.excluded).length;
+    ids.removeWhere(db.excluded);
+    index = ids.isEmpty || index - before >= ids.length ? 0 : index - before;
+    if (current != null && db.excluded(current)) {
+      event = null;
+      position = duration = 0;
+      await stop();
+      mediaItem.add(null);
+      if (ids.isNotEmpty) await open(index, start: false);
+    }
+    await save();
   }
 
   Future<void> save() async {
