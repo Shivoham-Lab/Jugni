@@ -1,6 +1,6 @@
 # Connect Jugni to cloud storage
 
-For the simplest setup, use **Nextcloud with WebDAV**. If you already manage an AWS account, use **Amazon S3**. Choose one provider per library. Jugni connects to one location at a time.
+**Settings → Jugni Cloud** is the default. Bring your own Supabase project and Cloudinary account. You pay those providers directly for any usage beyond your plan. No central Jugni server or developer credentials are required. Sync starts only after you connect. Existing S3 and WebDAV users can continue under **Advanced storage**.
 
 **Before starting**, open **Settings → Backup → Export data** on each device. Keep the JSON private and back up your music separately. Exported data is plaintext and does not contain your audio files or saved connection credentials.
 
@@ -16,13 +16,61 @@ For the simplest setup, use **Nextcloud with WebDAV**. If you already manage an 
 
 Playlists contain track IDs. Windows identifies scanned audio by file contents, Android document folders use document IDs, and YouTube imports use video IDs. The same recording can have different IDs on different devices. To play Windows tracks on Android without relying on matching local IDs, enable audio upload on Windows first.
 
-## Option 1 — Nextcloud WebDAV
+## Jugni Cloud setup
+
+Do this once for your own library. Use the same project and login on every device. The Windows ZIP and the separate setup ZIP include the `supabase` folder. Android users can deploy it from a computer.
+
+### 1. Create the accounts
+
+1. Create a dedicated [Supabase project](https://supabase.com/dashboard) and save the database password privately. From the Connect panel or project settings copy the project URL (`https://PROJECT_REF.supabase.co`) and **publishable** key starting with `sb_publishable_`. Never enter a database password, secret key or service-role key in Jugni.
+2. In Supabase Authentication, enable email/password sign-in and email confirmation. Configure a site URL you control for the confirmation redirect. You will return to Jugni manually. For a private project, disable new signups after confirming your account. Anyone you allow to register can consume your storage and bandwidth.
+3. Create a [Cloudinary](https://cloudinary.com/) account. Use a dedicated product environment with the standard api.cloudinary.com endpoint. Get its cloud name, API key and API secret from the console. Keep authenticated raw asset delivery enabled.
+
+### 2. Deploy the database and media function
+
+From the directory containing `supabase/config.toml`, use the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started). Replace PROJECT_REF with the first part of your project hostname. Review the proposed migration before accepting it.
+
+```sh
+npx supabase login
+npx supabase link --project-ref PROJECT_REF
+npx supabase db push
+```
+
+The migration creates `public.jugni_libraries` with one versioned JSON library per signed-in user. Row-level security limits reads and writes to the owner. For a project with existing migrations, run the supplied [SQL file](supabase/migrations/202612220001_jugni.sql) once in the SQL Editor instead of pushing unrelated migrations.
+
+In the Supabase dashboard, open **Edge Functions → Secrets**. Add these three values using [Supabase secret management](https://supabase.com/docs/guides/functions/secrets).
+
+| Secret name | Value from your Cloudinary environment |
+| --- | --- |
+| `CLOUDINARY_CLOUD_NAME` | Cloud name |
+| `CLOUDINARY_API_KEY` | API key |
+| `CLOUDINARY_API_SECRET` | API secret |
+
+Do not paste these values into Jugni, Git, or a mobile build. Deploy the included function with its JWT checks enabled.
+
+```sh
+npx supabase functions deploy jugni-media --project-ref PROJECT_REF
+```
+
+The function checks the user's token with Supabase Auth, uses the verified user ID as the storage namespace and sends audio and artwork to Cloudinary as [authenticated assets](https://cloudinary.com/documentation/control_access_to_media). Downloads use short-lived links inside the function. Supabase and Cloudinary can access their respective data. Jugni Cloud does not provide end-to-end encryption. Media passes through the function, so monitor both providers' quotas. Keep the function and account private.
+
+### 3. Sign in and verify
+
+1. In **Settings → Jugni Cloud → Create account**, enter the project URL, publishable key, email and a new password for your Jugni login. Confirm the email. If you already have a confirmed user in Supabase Auth, use **Sign in** instead.
+2. Sign in and approve syncing this local library. Jugni checks the database and writes, reads and removes a small media probe before saving the connection. Access and refresh tokens use device secure storage. The password is never saved. Verify **Last sync** changes.
+3. Add a small test playlist and select **Sync now**. Check for a row in `jugni_libraries`. To test music, add a small music folder, then check **Upload** for it and sync again. Check for assets under the public ID prefix `jugni/USER_UUID/`. Embedded artwork travels with the file. Available local cover files up to 8 MiB can also be stored separately.
+4. On the other device, sign in to the same project and account. Sync, open the playlist, select **Make available offline**, then play with networking disabled. Test with one track before enabling more folders.
+5. **Sign out** removes saved session credentials and clears upload selections. Local music, playlists and history remain, as do server copies. Use one account per local library. Switching accounts can merge local history into the new account. Existing remote audio is not copied between providers.
+
+If sign-in fails, check the project URL, publishable key and email confirmation. For HTTP 401, sign in again. For 403 check confirmation and row policies. For 404 check the migration and function name. For 502 or 503 check the function logs, secrets and Cloudinary permissions. A revision conflict means another device saved first. Retry sync to merge its changes.
+
+## Advanced storage — Nextcloud WebDAV
 
 1. [Choose a Nextcloud provider](https://nextcloud.com/sign-up/) with WebDAV support or use an existing Nextcloud server. Create an account and sign in. Check its storage quota before uploading music.
 2. In **Files**, create a private folder called `jugni` at the top level. Jugni does not create WebDAV directories. If you use a nested prefix, create each directory first.
 3. Open **Files settings → WebDAV** and copy the [WebDAV URL](https://docs.nextcloud.com/server/latest/user_manual/en/files/access_webdav.html). Keep any installation subdirectory and the account ID in the URL.
 4. In your account's **Personal settings → Security**, create an [app password](https://docs.nextcloud.com/server/latest/user_manual/en/session_management.html) named `Jugni Windows`. Save it immediately. Generate a separate password for each device.
-5. Open **Jugni → Settings → Self-hosted sync → WebDAV** and fill in the following fields. The example uses a fictional account named `alex`.
+5. Open **Settings → Jugni Cloud → Advanced storage → WebDAV**. The example uses a fictional account named `alex`.
 
 | Jugni field | Example or value |
 | --- | --- |
@@ -36,12 +84,12 @@ Jugni appends the prefix to the endpoint. In this example it writes to `https://
 
 Other WebDAV servers need HTTPS, Basic authentication, and GET, PUT and DELETE access to a dedicated directory. Use the final URL directly because Jugni does not follow redirects.
 
-## Option 2 — Amazon S3
+## Advanced storage — Amazon S3
 
 1. In the S3 console, [create a general purpose bucket](https://docs.aws.amazon.com/AmazonS3/latest/userguide/create-bucket-overview.html) dedicated to Jugni. Choose a unique name and record its region. Keep **Block all public access** enabled. Check storage, request and transfer costs.
 2. In IAM, create a dedicated user for Jugni with no console access. Attach an identity policy like the example below. Replace **both** occurrences of `my-jugni-bucket` with the real bucket name. If you change the prefix, update the object resource too.
 3. Under that user's **Security credentials**, [create an access key](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html). Save both parts in a password manager. Never use root keys. Jugni currently requires a key pair and has no session-token field. If your organization requires temporary credentials, choose WebDAV instead.
-4. In **Jugni → Settings → Self-hosted sync → S3**, enter the values below.
+4. In **Settings → Jugni Cloud → Advanced storage → S3**, enter the values below.
 
 ```json
 {
@@ -80,11 +128,11 @@ Bucket listing lets S3 return [404 for a missing object](https://docs.aws.amazon
 
 Jugni uses [path-style requests](https://docs.aws.amazon.com/AmazonS3/latest/userguide/VirtualHosting.html) and Signature Version 4. Keep the bucket name out of the endpoint. For another S3-compatible service, confirm support for these requests and use its regional API endpoint. Use simple letters, numbers and hyphens for the prefix.
 
-## Encryption and the first sync
+## S3 and WebDAV encryption and first sync
 
 1. Decide on encryption **before the first sync**. For encrypted storage, generate a long, unique passphrase and save it separately from the provider credentials. Enter exactly the same **Encryption secret** on each device. Leaving it blank stores readable payloads. There is no passphrase recovery. To change encryption, start in a fresh prefix and keep the old one backed up.
 2. Select **Test connection**. Jugni writes a temporary probe, reads it back and deletes it. **Connected** saves the configuration locally and enables scheduled sync. A successful probe does not verify the passphrase for an existing library.
-3. On the first device, create a small test playlist. For audio transfer, use **Settings → Library → Add folder** on Windows or Android, then check **Upload** beside that folder under **Self-hosted sync**. Every eligible song in a checked folder can be uploaded.
+3. On the first device, create a small test playlist. For audio transfer, use **Settings → Library → Add folder** on Windows or Android, then check **Upload** beside that folder under **Jugni Cloud**. Every eligible song in a checked folder can be uploaded.
 4. Select **Sync now**. Wait for **Synced** and check **Last sync**. The provider should contain `jugni/library.json` and, if enabled, audio objects with long hash names. Do not rename or edit these objects.
 5. On the second device, enter the same provider location, prefix and encryption secret. Use that device's credentials. Select **Test connection**, then **Sync now**. Check that the playlist appears. For uploaded audio, use **Make available offline** or play a cloud track to download it. Test one track before uploading your entire collection.
 

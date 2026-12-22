@@ -272,6 +272,13 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      await reveal(find.text('Jugni Cloud').last);
+      expect(find.text('Sign in'), findsOneWidget);
+      expect(find.text('S3'), findsNothing);
+      await reveal(find.text('Advanced storage'));
+      expect(find.text('WebDAV'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.arrow_back).first);
+      await tester.pumpAndSettle();
       await reveal(find.text('Updates'));
       expect(find.text('Update tools & check Jugni'), findsOneWidget);
       expect(find.text('yt-dlp · Stable'), findsOneWidget);

@@ -61,13 +61,13 @@ extension _Settings on _HomeState {
   }
 
   Future<void> syncNow() async {
-    if (syncing) return;
+    if (syncing || connecting) return;
     final config = await credentials();
     if (config.isEmpty) {
-      say('Connect WebDAV or S3 first');
+      say('Sign in to Jugni Cloud or connect advanced storage first');
       return;
     }
-    if (syncing) return;
+    if (syncing || connecting) return;
     syncing = true;
     say('Syncing…');
     try {
@@ -80,7 +80,73 @@ extension _Settings on _HomeState {
     }
   }
 
+  Future<void> connectCloud(bool register) async {
+    if (syncing || connecting) return;
+    connecting = true;
+    update();
+    try {
+      final previous = await credentials();
+      final values = await form(
+        register ? 'Create Jugni Cloud account' : 'Sign in to Jugni Cloud',
+        {
+          'Supabase URL': db.local['projectUrl'] ?? '',
+          'Publishable key': db.local['projectKey'] ?? '',
+          'Email': previous['email'] ?? '',
+          'Password': '',
+        },
+        ok: register ? 'Create account' : 'Sign in',
+      );
+      if (values == null) return;
+      final String url = values['Supabase URL'].trim();
+      final String key = values['Publishable key'].trim();
+      final session = await cloudAuth(
+        url,
+        key,
+        values['Email'],
+        values['Password'],
+        register: register,
+      );
+      await db.patch('local', {
+        'projectUrl': projectUrl(url),
+        'projectKey': key,
+      });
+      if (session == null) {
+        say('Check your email to confirm your account, then sign in.');
+        return;
+      }
+      final changed =
+          previous['Prefix'] != session['Prefix'] ||
+          previous['Endpoint'] != session['Endpoint'];
+      if (changed &&
+          !await confirm(
+            'Connect Jugni Cloud?',
+            'Sync this device’s playlists, history, favorites and settings with ${session['email']}? Your local library stays on this device. Choose audio folders separately.',
+          ))
+        return;
+      final remote = Remote(session);
+      await remote.request('GET', 'library.json');
+      await remote.test();
+      await saveConnection(session, changed);
+    } finally {
+      connecting = false;
+      update();
+    }
+    await syncNow();
+  }
+
+  Future<void> saveConnection(RowData config, bool changed) async {
+    await vault.write(key: 'connection', value: jsonEncode(config));
+    connectedProvider = config['type'];
+    await db.patch('local', {
+      'provider': connectedProvider,
+      'sync': true,
+      if (changed) ...{'mirror': [], 'lastSync': null},
+    });
+    say('Connected to $connectedProvider');
+  }
+
   Future<void> setup(String type) async {
+    if (connecting || syncing) return;
     final previous = await credentials();
     final saved = previous['type'] == type ? previous : <String, dynamic>{};
     final values = await form('$type · Test connection', {
@@ -96,13 +162,34 @@ extension _Settings on _HomeState {
     }, ok: 'Test connection');
     if (values == null) return;
     values['type'] = type;
-    await Remote(values).test();
-    await vault.write(key: 'connection', value: jsonEncode(values));
-    await setting('sync', true, local: true);
-    say('Connected');
+    if (connecting || syncing) return;
+    connecting = true;
+    update();
+    try {
+      final changed =
+          previous.isNotEmpty && Remote(previous).scope != Remote(values).scope;
+      if (changed &&
+          !await confirm(
+            'Switch storage?',
+            'Sync this local library with $type instead? Upload selections will reset.',
+          ))
+        return;
+      await Remote(values).test();
+      await saveConnection(values, changed);
+    } finally {
+      connecting = false;
+      update();
+    }
   }
 
   Widget settings() => scroll([
+    ListTile(
+      leading: const Icon(Icons.cloud_outlined),
+      title: const Text('Jugni Cloud'),
+      subtitle: Text(connectedProvider ?? 'Sign in or choose advanced storage'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => go(12),
+    ),
     heading('Library'),
     wrap([
       button('Add folder', Icons.add, () => run(addFolder)),
@@ -250,13 +337,51 @@ extension _Settings on _HomeState {
       trailing: const Icon(Icons.chevron_right),
       onTap: () => go(11),
     ),
-    heading('Self-hosted sync'),
-    const Text(
-      'Create a private bucket with read/write keys or an existing WebDAV folder with an app password. Use HTTPS. Leave the encryption secret blank for plaintext, or use a long passphrase on all devices. Keep a copy. Changing encryption requires a new prefix.',
+    ...backupAndAbout(),
+  ]);
+  List<Widget> cloudControls() => [
+    Text(
+      connectedProvider == null
+          ? 'Use your own Supabase and Cloudinary accounts. Store Cloudinary credentials in Supabase Edge Function secrets. Enter only your project URL and publishable key here.'
+          : 'Connected to $connectedProvider',
+    ),
+    if (connecting || syncing) const LinearProgressIndicator(),
+    if (connectedProvider != jugniCloud)
+      ExpansionTile(
+        title: const Text('Set up your project'),
+        children: const [
+          Text(
+            '1. Run the Jugni database migration in Supabase.\n2. Add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET to Edge Function secrets.\n3. Deploy jugni-media and enable email sign-in. See cloud_sync.md for commands.\n4. Create an account here, confirm your email and sign in on each device.',
+          ),
+        ],
+      ),
+    if (connectedProvider != jugniCloud)
+      wrap([
+        button(
+          'Sign in',
+          Icons.cloud_outlined,
+          () => run(() => connectCloud(false)),
+        ),
+        button(
+          'Create account',
+          Icons.person_add_alt,
+          () => run(() => connectCloud(true)),
+        ),
+      ]),
+    ExpansionTile(
+      title: const Text('Advanced storage'),
+      subtitle: const Text('S3 and WebDAV'),
+      children: [
+        const Text(
+          'Use an HTTPS bucket or WebDAV folder. Use the same optional encryption secret on all devices. Changing encryption requires a new prefix.',
+        ),
+        wrap([
+          for (final type in ['S3', 'WebDAV'])
+            button(type, Icons.storage, () => run(() => setup(type))),
+        ]),
+      ],
     ),
     wrap([
-      for (final type in ['S3', 'WebDAV'])
-        button(type, Icons.cloud_outlined, () => run(() => setup(type))),
       button('Sync now', Icons.sync, () => run(syncNow)),
       button(
         'Clean old uploads',
@@ -283,7 +408,7 @@ extension _Settings on _HomeState {
         }),
       ),
       button(
-        'Disconnect',
+        connectedProvider == jugniCloud ? 'Sign out' : 'Disconnect',
         Icons.link_off,
         () => run(() async {
           if (!await confirm(
@@ -297,8 +422,17 @@ extension _Settings on _HomeState {
           }
           if (db.local['backgroundSync'] == true)
             await scheduleBackground(false);
-          await db.patch('local', {'sync': false, 'mirror': []});
+          if (connecting) return;
+          final config = await credentials();
+          if (config['type'] == jugniCloud) await signOutCloud(config);
+          await db.patch('local', {
+            'sync': false,
+            'mirror': [],
+            'provider': null,
+            'lastSync': null,
+          });
           await vault.delete(key: 'connection');
+          connectedProvider = null;
           say('Disconnected');
         }),
       ),
@@ -332,6 +466,8 @@ extension _Settings on _HomeState {
     Text(
       'Cloud audio · ${(db.keys("cloud:").fold<int>(0, (n, k) => n + ((db.data[k]!["size"] ?? 0) as int)) / 1048576).toStringAsFixed(1)} MB',
     ),
+  ];
+  List<Widget> backupAndAbout() => [
     heading('Backup'),
     wrap([
       button(
@@ -406,7 +542,7 @@ extension _Settings on _HomeState {
       Icons.description_outlined,
       () => showLicensePage(context: context, applicationName: appName),
     ),
-  ]);
+  ];
   Widget equalizer() {
     final eq = List<num>.from(prefs['eq'] ?? presets['Flat']!);
     void set(String key, dynamic v) => run(() async {
