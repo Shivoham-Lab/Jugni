@@ -1,5 +1,7 @@
 # Sync format v1
 
+Jugni Cloud stores the same library object in a per-user PostgreSQL JSONB row. The client sends the revision it read with every update and retries conflicts on the next sync. Authenticated Cloudinary raw assets are scoped by Supabase user ID. Audio parts and separate cover images use SHA-256 names. Cloudinary credentials live only in Edge Function secrets. See [setup](../cloud_sync.md). The optional passphrase and library.json file described below apply to advanced providers.
+
 Use a dedicated HTTPS endpoint and prefix (default `jugni`). WebDAV requires a pre-created directory and Basic auth. S3 uses path-style URLs and SigV4 with a region. The connection test creates, reads and deletes a unique probe. Endpoint credentials are stored with flutter_secure_storage. They are excluded from state and JSON backups.
 
 `library.json` is a UTF-8 map. Every key has a device identifier, UTC epoch timestamp in microseconds and a JSON value. For example,

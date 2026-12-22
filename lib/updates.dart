@@ -8,7 +8,7 @@ import 'package:pub_semver/pub_semver.dart';
 import 'core.dart';
 import 'media.dart';
 
-const jugniVersion = '0.1.6';
+const jugniVersion = '0.1.7';
 const releaseRepo = 'Shivoham-Labs/Jugni';
 const nodeBase = 'https://nodejs.org/dist/latest-v24.x';
 const ffArchive =

@@ -22,6 +22,8 @@ $extract = New-Item -ItemType Directory -Path "build/tools/ffmpeg-$([guid]::NewG
 Expand-Archive build/tools/ffmpeg.zip $extract.FullName -Force
 Get-ChildItem $extract.FullName -Recurse -Include ffmpeg.exe,ffprobe.exe | Copy-Item -Destination $Destination -Force
 Copy-Item LICENSE,README.md,cloud_sync.md -Destination $Destination -Force
+New-Item -ItemType Directory -Force "$Destination/supabase" | Out-Null
+Copy-Item supabase/config.toml,supabase/functions,supabase/migrations -Destination "$Destination/supabase" -Recurse -Force
 New-Item -ItemType Directory -Force "$Destination/docs" | Out-Null
 Copy-Item docs/BUILDING.md,docs/SYNC_FORMAT.md -Destination "$Destination/docs" -Force
 Get-ChildItem $extract.FullName -Recurse -Filter LICENSE | Select-Object -First 1 | Copy-Item -Destination "$Destination/FFmpeg-LICENSE.txt" -Force

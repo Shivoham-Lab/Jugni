@@ -188,6 +188,7 @@ const pages = [
   'Equalizer',
   'Statistics',
   'Updates',
+  'Jugni Cloud',
 ];
 const icons = [
   Icons.library_music_outlined,
@@ -202,6 +203,7 @@ const icons = [
   Icons.tune,
   Icons.bar_chart,
   Icons.system_update_alt,
+  Icons.cloud_outlined,
 ];
 
 class _HomeState extends State<Home> {
@@ -212,6 +214,8 @@ class _HomeState extends State<Home> {
   final updateResults = <String, String>{};
   String? appRelease;
   bool checkingTools = false;
+  String? connectedProvider;
+  bool connecting = false;
   int updateOrigin = 5;
   int page = 0;
   String view = 'Songs',
@@ -263,6 +267,11 @@ class _HomeState extends State<Home> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       d.prepareTrack = prepare;
+      if (db.local['sync'] == true || db.local['provider'] != null) {
+        run(() async {
+          connectedProvider = (await credentials())['type'];
+        });
+      }
       run(() async {
         download =
             db.local['download'] ??
@@ -399,7 +408,9 @@ class _HomeState extends State<Home> {
                     child: TextFormField(
                       initialValue: '${entry.value ?? ""}',
                       maxLines: lines,
-                      obscureText: entry.key.contains('secret'),
+                      obscureText:
+                          entry.key.contains('secret') ||
+                          entry.key == 'Password',
                       decoration: InputDecoration(labelText: entry.key),
                       onChanged: (v) => values[entry.key] = v,
                     ),
@@ -536,6 +547,7 @@ class _HomeState extends State<Home> {
       8 => words(),
       9 => equalizer(),
       11 => scroll([updatePanel()]),
+      12 => scroll(cloudControls()),
       _ => stats(),
     };
     return Focus(
@@ -631,10 +643,18 @@ class _HomeState extends State<Home> {
                                 if (page > 5)
                                   icon(
                                     Icons.arrow_back,
-                                    page == 11
+                                    page == 12
+                                        ? 'Settings'
+                                        : page == 11
                                         ? pages[updateOrigin]
                                         : 'Library',
-                                    () => go(page == 11 ? updateOrigin : 0),
+                                    () => go(
+                                      page == 12
+                                          ? 5
+                                          : page == 11
+                                          ? updateOrigin
+                                          : 0,
+                                    ),
                                   ),
                                 Expanded(
                                   child: Text(

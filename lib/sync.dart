@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -9,6 +10,7 @@ import 'core.dart';
 import 'envelope.dart';
 import 'store.dart';
 import 'media.dart';
+part 'jugni_cloud.dart';
 
 const vault = FlutterSecureStorage();
 Future<RowData> credentials() async =>
@@ -32,6 +34,12 @@ Iterable<String> audioKeys(RowData s) sync* {
   }
 }
 
+Iterable<String> _objects(RowData row) sync* {
+  yield* audioKeys(row);
+  final artwork = row['artwork'];
+  if (artwork is String && _digest.hasMatch(artwork)) yield artwork;
+}
+
 class Remote {
   Remote(this.config);
   final RowData config;
@@ -43,6 +51,10 @@ class Remote {
     List<int>? bytes,
     String? version,
   ]) async {
+    if (config['type'] == jugniCloud)
+      return cloudRequest(config, method, key, bytes, version);
+    if (config.isEmpty)
+      throw Exception('Connect a cloud account in Settings first');
     final base = Uri.parse(config['Endpoint']);
     if (base.scheme != 'https' || base.userInfo.isNotEmpty)
       throw Exception('An HTTPS endpoint is required');
@@ -138,9 +150,10 @@ class Remote {
         : <String, dynamic>{};
     await store.merge(remoteData);
     final retired = <String>{};
+    final uploaded = <String>{};
     for (final e in remoteData.entries) {
       if (e.key.startsWith('cloud:') && e.value['value'] != null)
-        retired.addAll(audioKeys(e.value['value']));
+        retired.addAll(_objects(e.value['value']));
     }
     final folders = List<String>.from(store.local['mirror'] ?? []);
     for (final id in store.keys('song:').toList()) {
@@ -189,6 +202,19 @@ class Remote {
           'hash': hash,
           if (parts > 1) 'parts': parts,
         };
+        if (config['type'] == jugniCloud && row['cover'] is String) {
+          final cover = File(row['cover']);
+          if (['jpg', 'jpeg', 'png', 'webp'].contains(ext(cover.path)) &&
+              await cover.exists() &&
+              await cover.length() <= chunkSize) {
+            final image = await cover.readAsBytes();
+            if (image.isNotEmpty) {
+              final id = sha256.convert(image).toString();
+              await request('PUT', id, image);
+              entry['artwork'] = id;
+            }
+          }
+        }
         final checkpoint = 'transfer:$scope:$hash';
         final start = store.data[checkpoint]?['next'] ?? 0;
         var index = 0;
@@ -213,12 +239,22 @@ class Remote {
         if (await fileId(file.path) != hash)
           throw Exception('Song changed during upload. Retry sync.');
         await store.put('cloud:$id', entry);
+        uploaded.add('cloud:$id');
         if (parts > 1) await store.put(checkpoint, null);
       } finally {
         if (document) await file.delete();
       }
     }
     final snapshot = store.export();
+    // Never publish another provider's audio references into a new account.
+    snapshot.removeWhere(
+      (k, v) =>
+          k.startsWith('cloud:') && !uploaded.contains(k) && v['value'] != null,
+    );
+    for (final e in remoteData.entries) {
+      if (e.key.startsWith('cloud:') && !snapshot.containsKey(e.key))
+        snapshot[e.key] = e.value;
+    }
     retired.removeAll(liveKeys(store));
     await request(
       'PUT',
@@ -244,7 +280,7 @@ class Remote {
     ]),
   );
   Set<String> liveKeys(Store store) =>
-      store.keys('cloud:').expand((id) => audioKeys(store.data[id]!)).toSet();
+      store.keys('cloud:').expand((id) => _objects(store.data[id]!)).toSet();
   Set<String> pending(Store store) =>
       Set<String>.from(store.data['retired:$scope']?['keys'] ?? []);
 
@@ -259,7 +295,7 @@ class Remote {
     );
     for (final e in remote.entries) {
       if (e.key.startsWith('cloud:') && e.value['value'] != null)
-        keys.removeAll(audioKeys(e.value['value']));
+        keys.removeAll(_objects(e.value['value']));
     }
     for (final key in keys) {
       if (!RegExp(r'^[a-f0-9]{64}(\.part[0-9]+)?$').hasMatch(key))
@@ -290,7 +326,29 @@ class Remote {
     await (_downloading[file.path] ??= _download(s, file).whenComplete(() {
       _downloading.remove(file.path);
     }));
-    await store.put(id, {...s, 'path': file.path, 'offline': true});
+    String? cover;
+    final art = s['artwork'];
+    if (config['type'] == jugniCloud &&
+        art is String &&
+        _digest.hasMatch(art)) {
+      try {
+        final image = await request('GET', art);
+        if (image.statusCode == 200 &&
+            sha256.convert(image.bodyBytes).toString() == art) {
+          cover = (await File(
+            '${store.root}/$art.cover',
+          ).writeAsBytes(image.bodyBytes)).path;
+        }
+      } catch (_) {
+        /* A missing cover must not block playback. */
+      }
+    }
+    await store.put(id, {
+      ...s,
+      'path': file.path,
+      'offline': true,
+      'cover': ?cover,
+    });
   }
 
   Future<void> _download(RowData s, File file) async {
