@@ -12,6 +12,19 @@
 ║                                                                       ║
 ╚═══════════════════════════════════════════════════════════════════════╝
 ```
+<div align="center">
+
+**Building at the edge of AI, systems, and real-world problems.**
+
+*Shivoham (शिवोऽहम्) — "I am that." Sanskrit. Identity. Intent. Purpose.*
+
+[![Website](https://img.shields.io/badge/website-shivoham--lab.github.io-e8a045?style=flat-square&logo=github)](https://shivoham-lab.github.io)
+[![LinkedIn](https://img.shields.io/badge/linkedin-Shivoham_Labs-0A66C2?style=flat-square&logo=linkedin)](https://linkedin.com/company/shivoham-labs)
+[![GitHub Org](https://img.shields.io/badge/github-Shivoham--Lab-181717?style=flat-square&logo=github)](https://github.com/Shivoham-Lab)
+
+</div>
+
+---
 
 <div align="center">
 <img src="src/logo.png" width="104" alt="Jugni">
