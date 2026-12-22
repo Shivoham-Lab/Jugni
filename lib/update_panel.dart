@@ -1,7 +1,12 @@
 part of 'main.dart';
 
 extension _UpdatePanel on _HomeState {
-  String get repository => db.local['releaseRepo'] ?? releaseRepo;
+  String get repository {
+    final String? saved = db.local['releaseRepo'];
+    return saved == null || saved.toLowerCase() == 'shivoham-labs/jugni'
+        ? releaseRepo
+        : saved;
+  }
   String get releases => 'https://github.com/$repository/releases';
   Future<void> checkApp() async {
     appRelease = null;

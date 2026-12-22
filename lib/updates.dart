@@ -8,8 +8,8 @@ import 'package:pub_semver/pub_semver.dart';
 import 'core.dart';
 import 'media.dart';
 
-const jugniVersion = '0.1.7';
-const releaseRepo = 'Shivoham-Labs/Jugni';
+const jugniVersion = '1.0.0';
+const releaseRepo = 'Shivoham-Lab/Jugni';
 const nodeBase = 'https://nodejs.org/dist/latest-v24.x';
 const ffArchive =
     'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip';

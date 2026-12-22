@@ -58,16 +58,6 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
-  // Keep the native resize borders and maximized work area. Flutter paints
-  // the caption in the space between the top border and the app content.
-  if (message == WM_NCCALCSIZE && wparam) {
-    auto& rect = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0];
-    const LONG left = rect.left;
-    const LONG top = rect.top;
-    DefWindowProc(hwnd, message, wparam, lparam);
-    rect.top = top + (IsZoomed(hwnd) ? rect.left - left : 1);
-    return 0;
-  }
   if (media_ && media_->Handle(message, wparam, lparam)) return 0;
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
