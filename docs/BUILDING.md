@@ -29,6 +29,8 @@ Install Android Studio, SDK tools, platform and NDK matching Flutter. Accept the
 
 ## Release
 
+Automatic publication requires a configured Android signing key. Without it, CI produces testing artifacts only. For a locally signed release, upload the verified APKs and Windows ZIP together to a stable GitHub release using a three-part tag such as `v1.0.0`.
+
 The GitHub workflow builds on manual dispatch or tags matching v*. Only tags publish. Match the release tag, the version in pubspec.yaml and jugniVersion in lib/updates.dart. Increment the Android build number for each update. Review notices, signing and media redistribution terms before publishing. Jugni checks the public GitHub latest release endpoint. A private repository or a repository without a published release can return 404.
 
 Use a consistent Android signing identity across releases. For local release builds, set JUGNI_KEYSTORE to the absolute keystore path, plus JUGNI_STORE_PASSWORD, JUGNI_KEY_ALIAS and JUGNI_KEY_PASSWORD. For GitHub Actions, use repository secrets with those three password and alias names plus JUGNI_KEYSTORE_BASE64 containing the encoded keystore. Keep the signing material out of source control. Without a configured keystore the build uses a development key, which can differ between runners. An APK signed by a different key cannot update an existing installation in place.

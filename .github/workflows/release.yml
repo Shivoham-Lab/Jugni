@@ -7,6 +7,8 @@ permissions:
   contents: write
 jobs:
   package:
+    outputs:
+      android_signed: ${{ steps.android.outputs.signed }}
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest]
@@ -30,6 +32,7 @@ jobs:
           ./tools/bundle.ps1
           Compress-Archive build/windows/x64/runner/Release/* Jugni-windows.zip
       - if: runner.os == 'Linux'
+        id: android
         env:
           KEYSTORE_BASE64: ${{ secrets.JUGNI_KEYSTORE_BASE64 }}
           JUGNI_STORE_PASSWORD: ${{ secrets.JUGNI_STORE_PASSWORD }}
@@ -42,9 +45,12 @@ jobs:
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$JUGNI_KEYSTORE"
             trap 'rm -f "$JUGNI_KEYSTORE"' EXIT
           else
-            echo "::warning::No persistent Android release key configured. APKs will use this runner's debug key."
+            echo "::warning::No persistent Android key configured. Development APKs will stay in workflow artifacts only."
           fi
           flutter build apk --split-per-abi
+          if [[ -n "$KEYSTORE_BASE64" ]]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ runner.os }}
@@ -53,7 +59,7 @@ jobs:
             build/app/outputs/flutter-apk/*release.apk
           if-no-files-found: error
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && needs.package.outputs.android_signed == 'true'
     needs: package
     runs-on: ubuntu-latest
     steps:

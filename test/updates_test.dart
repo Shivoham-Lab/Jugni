@@ -14,7 +14,7 @@ void main() {
         contains('version: $jugniVersion+'),
       );
       expect(newerApp('v$jugniVersion'), isFalse);
-      expect(newerApp('0.1.10'), isTrue);
+      expect(newerApp('0.1.10'), isFalse);
       expect(newerApp('v0.0.10'), isFalse);
       expect(
         () => releaseTag({'tag_name': '../invalid'}),
@@ -29,9 +29,9 @@ void main() {
         () => MockClient((r) async {
           expect(
             r.url.toString(),
-            'https://api.github.com/repos/Shivoham-Labs/Jugni/releases/latest',
+            'https://api.github.com/repos/Shivoham-Lab/Jugni/releases/latest',
           );
-          return http.Response(jsonEncode({'tag_name': 'v1.0.0'}), 200);
+          return http.Response(jsonEncode({'tag_name': 'v1.0.10'}), 200);
         }),
       );
     },
