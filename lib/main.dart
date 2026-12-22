@@ -21,6 +21,8 @@ import 'player.dart';
 import 'store.dart';
 import 'sync.dart';
 import 'smart.dart';
+import 'updates.dart';
+part 'update_panel.dart';
 part 'controls.dart';
 part 'library.dart';
 part 'design.dart';
@@ -35,6 +37,7 @@ Future<void> main(List<String> args) async {
   mk.MediaKit.ensureInitialized();
   final db = Store();
   await db.open();
+  if (Platform.isWindows) ffmpegBin = componentDir(db.root, 'ffmpeg');
   final deck = Deck(db);
   if (Platform.isAndroid)
     await AudioService.init(
@@ -184,6 +187,7 @@ const pages = [
   'Lyrics',
   'Equalizer',
   'Statistics',
+  'Updates',
 ];
 const icons = [
   Icons.library_music_outlined,
@@ -197,6 +201,7 @@ const icons = [
   Icons.lyrics_outlined,
   Icons.tune,
   Icons.bar_chart,
+  Icons.system_update_alt,
 ];
 
 class _HomeState extends State<Home> {
@@ -204,6 +209,10 @@ class _HomeState extends State<Home> {
   Store get db => d.db;
   RowData get prefs => db.prefs;
   late final Importer importer = Importer(db, update);
+  final updateResults = <String, String>{};
+  String? appRelease;
+  bool checkingTools = false;
+  int updateOrigin = 5;
   int page = 0;
   String view = 'Songs',
       query = '',
@@ -323,6 +332,7 @@ class _HomeState extends State<Home> {
   }
 
   void go(int n) {
+    if (n == 11 && page != 11) updateOrigin = page;
     page = n;
     message = '';
     focus.unfocus();
@@ -525,6 +535,7 @@ class _HomeState extends State<Home> {
       7 => queueView(),
       8 => words(),
       9 => equalizer(),
+      11 => scroll([updatePanel()]),
       _ => stats(),
     };
     return Focus(
@@ -620,8 +631,10 @@ class _HomeState extends State<Home> {
                                 if (page > 5)
                                   icon(
                                     Icons.arrow_back,
-                                    'Library',
-                                    () => go(0),
+                                    page == 11
+                                        ? pages[updateOrigin]
+                                        : 'Library',
+                                    () => go(page == 11 ? updateOrigin : 0),
                                   ),
                                 Expanded(
                                   child: Text(
@@ -635,6 +648,12 @@ class _HomeState extends State<Home> {
                                     ),
                                   ),
                                 ),
+                                if (page == 2)
+                                  icon(
+                                    Icons.system_update_alt,
+                                    'Updates & download tools',
+                                    () => go(11),
+                                  ),
                                 if (page == 0) ...[
                                   icon(
                                     Icons.refresh,

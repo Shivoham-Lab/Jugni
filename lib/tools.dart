@@ -25,7 +25,7 @@ extension _Tools on _HomeState {
             ),
             const SizedBox(width: 8),
             FilledButton(
-              onPressed: imp.busy
+              onPressed: imp.busy || imp.updating || checkingTools
                   ? null
                   : () => run(() => imp.fetch(link.text)),
               child: const Text('Preview'),
@@ -49,7 +49,7 @@ extension _Tools on _HomeState {
             FilledButton.tonalIcon(
               label: Text(imp.paused ? 'Resume' : 'Download'),
               icon: const Icon(Icons.download, size: 18),
-              onPressed: selectedCount == 0
+              onPressed: selectedCount == 0 || imp.updating || checkingTools
                   ? null
                   : () => run(() async {
                       if (Platform.isAndroid)
@@ -65,7 +65,7 @@ extension _Tools on _HomeState {
                     }),
             ),
         ]),
-        Text(imp.status, maxLines: 2),
+        Text(imp.updating ? 'Updating yt-dlp…' : imp.status, maxLines: 2),
         if (imp.rows.isNotEmpty) ...[
           if (imp.rows.length > 1)
             wrap([

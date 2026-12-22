@@ -32,12 +32,19 @@ android {
     packaging.jniLibs.useLegacyPackaging = true
     // Embedded Python and FFmpeg archives are extracted by the Android bridge.
     packaging.jniLibs.keepDebugSymbols.add("**/*.zip.so")
+    val publishingKey = System.getenv("JUGNI_KEYSTORE")?.takeIf { it.isNotBlank() }
+    if (publishingKey != null) {
+        signingConfigs.create("jugniRelease") {
+            storeFile = file(publishingKey)
+            storePassword = System.getenv("JUGNI_STORE_PASSWORD")
+            keyAlias = System.getenv("JUGNI_KEY_ALIAS")
+            keyPassword = System.getenv("JUGNI_KEY_PASSWORD")
+        }
+    }
     buildTypes {
         release {
             proguardFiles("proguard-rules.pro")
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (publishingKey == null) "debug" else "jugniRelease")
         }
     }
 }

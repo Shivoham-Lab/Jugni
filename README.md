@@ -4,6 +4,11 @@ A local-first Flutter music player for Windows and Android by Shivoham Labs. Dev
 
 ## Get started
 
+* **Settings → Updates** checks the latest public release from [Shivoham-Labs/Jugni](https://github.com/Shivoham-Labs/Jugni/releases). You can also open Updates from the import toolbar. **Update tools & check Jugni** updates each independently replaceable component and shows any failures. Installing a Jugni release requires opening the release and choosing the matching ZIP or APK.
+* **Windows** bundles Node.js, yt-dlp, FFmpeg and FFprobe. Updates use private copies in Jugni's application support folder. **Android** updates yt-dlp separately. Its QuickJS, Python and FFmpeg components ship in the APK. The playback engine updates with Jugni on both platforms.
+* When a media request returns HTTP 403, Jugni requests fresh formats and retries once with another audio stream, without embedding the thumbnail. If access is still denied, verify the video plays on the same network. Update yt-dlp or try the nightly channel, then retry with the same selection. Jugni skips existing successful tracks. Availability and sign-in requirements still apply.
+* If an older build saved the file but reported **No readable audio stream**, retry with the same folder, format and selection. Jugni can reuse a complete file when its embedded source URL and duration match. Leave the original file in place during the retry.
+
 * Open **Settings → Keyboard shortcuts** and choose an action. Press a key combination, then save. Shortcuts work while Jugni has focus, including with a hardware keyboard on Android. Each device keeps its bindings. **Reset all** restores the defaults.
 * Open **Playlists → Smart playlist** to combine rules. For example, match all of **Favorite → yes** and **Plays → at most → 3**, sort by **Days since added** ascending and set a limit of 25. The preview shows the current match count. **Edit rules** changes the live list. Duplicate or export to keep a snapshot. Sync sends the rules, so devices with different libraries can show different results.
 

@@ -79,13 +79,17 @@ class MainActivity : AudioServiceActivity() {
                         "cancel" -> { dl.destroyProcessById("jugni"); null }
                         "update" -> {
                             dl.init(applicationContext)
-                            dl.updateYoutubeDL(applicationContext)
+                            dl.updateYoutubeDL(applicationContext, if (call.argument<Boolean>("nightly") == true)
+                                YoutubeDL.UpdateChannel.NIGHTLY else YoutubeDL.UpdateChannel.STABLE)
                             dl.versionName(applicationContext)
                         }
                         "ff" -> {
+                            dl.init(applicationContext)
                             FFmpeg.getInstance().init(applicationContext)
                             val builder = ProcessBuilder(listOf(applicationInfo.nativeLibraryDir + "/libffmpeg.so") + args)
-                            builder.environment()["LD_LIBRARY_PATH"] = noBackupFilesDir.absolutePath + "/youtubedl-android/packages/ffmpeg/usr/lib"
+                            val packages = noBackupFilesDir.absolutePath + "/youtubedl-android/packages"
+                            builder.environment()["LD_LIBRARY_PATH"] = "$packages/python/usr/lib:$packages/ffmpeg/usr/lib"
+                            builder.environment()["TMPDIR"] = cacheDir.absolutePath
                             val process = builder.redirectErrorStream(true).start()
                             val text = process.inputStream.bufferedReader().use { it.readText() }
                             if (process.waitFor() != 0 && call.argument<Boolean>("probe") != true) error(text.takeLast(600))

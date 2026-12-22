@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.database.ContentObserver
 import android.media.MediaMetadataRetriever
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -88,6 +90,7 @@ class MusicFolders(private val activity: Activity, private val channel: MethodCh
                 val value: Any? = when (call.method) {
                     "list" -> list(uri)
                     "tags" -> tags(uri)
+                    "probeAudio" -> probeAudio(uri)
                     "release" -> resolver.releasePersistableUriPermission(uri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION).let { null }
                     "stage" -> stageDocument(activity, uri.toString())
@@ -148,6 +151,26 @@ class MusicFolders(private val activity: Activity, private val channel: MethodCh
             }
         }
         return files
+    }
+
+    private fun probeAudio(uri: Uri): Map<String, Any> {
+        require(uri.scheme == "file")
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(requireNotNull(uri.path))
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                if (format.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") != true) continue
+                val info = runCatching { tags(uri) }.getOrDefault(emptyMap()).toMutableMap()
+                if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                    info["length"] = format.getLong(MediaFormat.KEY_DURATION) / 1000000
+                }
+                return info
+            }
+            error("No readable audio stream")
+        } finally {
+            extractor.release()
+        }
     }
 
     private fun tags(uri: Uri): Map<String, Any> {

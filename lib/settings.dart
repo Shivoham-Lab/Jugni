@@ -109,6 +109,7 @@ extension _Settings on _HomeState {
       button('Statistics', Icons.bar_chart, () => go(10)),
       button('Equalizer', Icons.tune, () => go(9)),
       button('Keyboard shortcuts', Icons.keyboard, () => run(editShortcuts)),
+      button('Updates', Icons.system_update_alt, () => go(11)),
     ]),
     for (final dir in folders)
       ListTile(
@@ -208,7 +209,12 @@ extension _Settings on _HomeState {
     toggle('Clean titles', 'clean', initial: true),
     toggle('Playlist subfolders', 'subfolder', initial: true),
     toggle('Also save YouTube captions as .srt if available', 'captions'),
-    toggle('Check for updates daily', 'updates', local: true, initial: true),
+    toggle(
+      'Update yt-dlp daily on launch',
+      'updates',
+      local: true,
+      initial: true,
+    ),
     wrap([
       choice('Filename', 'template', ['Automatic', 'Artist - Title', 'Title']),
       choice('Fragments', 'fragments', ['2', '1', '4', '8']),
@@ -236,9 +242,14 @@ extension _Settings on _HomeState {
           );
         }),
       ),
-      button('Update yt-dlp', Icons.update, () => run(() => importer.update())),
-      Text(db.local['version'] ?? 'Bundled'),
     ]),
+    ListTile(
+      leading: const Icon(Icons.system_update_alt),
+      title: const Text('Update Jugni and download tools'),
+      subtitle: Text('yt-dlp · ${db.local['version'] ?? 'Bundled'}'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => go(11),
+    ),
     heading('Self-hosted sync'),
     const Text(
       'Create a private bucket with read/write keys or an existing WebDAV folder with an app password. Use HTTPS. Leave the encryption secret blank for plaintext, or use a long passphrase on all devices. Keep a copy. Changing encryption requires a new prefix.',
@@ -355,6 +366,7 @@ extension _Settings on _HomeState {
       ),
     ]),
     heading('About $appName'),
+    const Text('Jugni $jugniVersion'),
     Center(
       child: ClipRRect(
         borderRadius: BorderRadius.circular(20),
