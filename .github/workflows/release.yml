@@ -30,7 +30,21 @@ jobs:
           ./tools/bundle.ps1
           Compress-Archive build/windows/x64/runner/Release/* Jugni-windows.zip
       - if: runner.os == 'Linux'
-        run: flutter build apk --split-per-abi
+        env:
+          KEYSTORE_BASE64: ${{ secrets.JUGNI_KEYSTORE_BASE64 }}
+          JUGNI_STORE_PASSWORD: ${{ secrets.JUGNI_STORE_PASSWORD }}
+          JUGNI_KEY_ALIAS: ${{ secrets.JUGNI_KEY_ALIAS }}
+          JUGNI_KEY_PASSWORD: ${{ secrets.JUGNI_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$KEYSTORE_BASE64" ]]; then
+            umask 077
+            export JUGNI_KEYSTORE="$RUNNER_TEMP/jugni.jks"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$JUGNI_KEYSTORE"
+            trap 'rm -f "$JUGNI_KEYSTORE"' EXIT
+          else
+            echo "::warning::No persistent Android release key configured. APKs will use this runner's debug key."
+          fi
+          flutter build apk --split-per-abi
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ runner.os }}

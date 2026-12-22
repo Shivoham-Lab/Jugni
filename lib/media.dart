@@ -86,6 +86,7 @@ const _testBin = String.fromEnvironment('JUGNI_TEST_BIN');
 final bin = _testBin.isEmpty
     ? p.dirname(Platform.resolvedExecutable)
     : p.absolute(_testBin);
+String ffmpegBin = bin;
 Future<String> ff(List<String> args, {bool probe = false}) async {
   final input = ['-nostdin', '-hide_banner', '-y', ...args];
   if (Platform.isAndroid) {
@@ -112,7 +113,7 @@ Future<String> ff(List<String> args, {bool probe = false}) async {
     }
   }
   final r = await Process.run(
-    p.join(bin, 'ffmpeg.exe'),
+    p.join(ffmpegBin, 'ffmpeg.exe'),
     input,
     stderrEncoding: const Utf8Codec(allowMalformed: true),
   );
@@ -134,8 +135,23 @@ Future<RowData> inspect(String path, String root) async {
     return row;
   }
   if (ext(path) == 'pcm') return row;
-  final report = await ff(['-i', path], probe: true);
-  if (!report.contains('Audio:')) throw Exception('No readable audio stream');
+  String report;
+  try {
+    report = await ff(['-i', path], probe: true);
+  } on PlatformException {
+    if (!Platform.isAndroid) rethrow;
+    report = '';
+  }
+  if (!report.contains('Audio:')) {
+    if (Platform.isAndroid) {
+      final info = await musicFolders.invokeMapMethod<String, dynamic>(
+        'probeAudio',
+        File(path).absolute.uri.toString(),
+      );
+      if (info != null) return {...row, ...info};
+    }
+    throw Exception('No readable audio stream');
+  }
   final dur = RegExp(r'Duration: (\d+):(\d+):(\d+)').firstMatch(report);
   if (dur != null)
     row['length'] =

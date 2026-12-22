@@ -17,7 +17,7 @@ flutter build windows
 ./build/windows/x64/runner/Release/jugni.exe
 ```
 
-For debugging, run `flutter build windows --debug`, then `./tools/bundle.ps1 build/windows/x64/runner/Debug` and `flutter run -d windows`. The bundle script retrieves yt-dlp from GitHub and FFmpeg essentials from Gyan. App updates prefer the downloaded yt-dlp in application support.
+For debugging, run `flutter build windows --debug`, then `./tools/bundle.ps1 build/windows/x64/runner/Debug` and `flutter run -d windows`. The bundle script retrieves yt-dlp from GitHub, Node.js 24 from nodejs.org and FFmpeg essentials from Gyan. Each download is checked against the publisher's SHA-256 digest. Jugni prefers its app-local component updates over the bundled copies.
 
 ### This workstation
 
@@ -29,13 +29,15 @@ Install Android Studio, SDK tools, platform and NDK matching Flutter. Accept the
 
 ## Release
 
-The GitHub workflow builds on manual dispatch or tags matching v*. Only tags publish. Review notices, signing and media redistribution terms first, then push a version tag such as `v0.1.0`. No store integrations.
+The GitHub workflow builds on manual dispatch or tags matching v*. Only tags publish. Match the release tag, the version in pubspec.yaml and jugniVersion in lib/updates.dart. Increment the Android build number for each update. Review notices, signing and media redistribution terms before publishing. Jugni checks the public GitHub latest release endpoint. A private repository or a repository without a published release can return 404.
+
+Use a consistent Android signing identity across releases. For local release builds, set JUGNI_KEYSTORE to the absolute keystore path, plus JUGNI_STORE_PASSWORD, JUGNI_KEY_ALIAS and JUGNI_KEY_PASSWORD. For GitHub Actions, use repository secrets with those three password and alias names plus JUGNI_KEYSTORE_BASE64 containing the encoded keystore. Keep the signing material out of source control. Without a configured keystore the build uses a development key, which can differ between runners. An APK signed by a different key cannot update an existing installation in place.
 
 ## Preview scope
 
 * Test on copies. File edits remux through FFmpeg. Some containers cannot store the requested metadata or artwork. Undo keeps the last batch in SQLite with adjacent .bak files for tag edits. Older backups need manual cleanup. No undo guarantee across external edits or interrupted operations.
 * Android library folders use persistent read access through the system document picker. Re-select old filesystem folders once with **Add folder**. Jugni scans nested audio and streams document URIs. FFmpeg operations temporarily copy their inputs into the app cache. Display edits stay in Jugni. Document folders do not support writing tags back, project files, or playlist sidecars. Download destinations still use filesystem paths, subject to Android storage restrictions.
 * Crossfade uses two players. Zero fade queues the next eligible local track in mpv with gapless audio enabled. Transitions with shuffle, EQ, PCM or cloud preparation may have a gap. The audio-only mpv build lacks the FFmpeg EQ filters, so non-flat EQ renders a cached FLAC on opening a local track. Raw PCM and URLs bypass EQ. Desktop shortcuts are in-window. The Windows runner registers SMTC where available, with playback commands in its tray menu. Enable close-to-tray in Settings. The Android widget, alarm and a separate sleep notification are pending.
-* Import pause interrupts the active process. Resume reruns checked entries and skips existing downloads. Retry with the same link. Live site restrictions, metadata embedding, subtitles and some formats depend on the installed tools. No browser cookie extraction or JS runtime bundling on Windows.
+* Import pause interrupts the active process. Resume reruns checked entries and skips existing downloads. Retry with the same link. Live site restrictions, metadata embedding, subtitles and some formats depend on the installed tools. Jugni uses bundled Node.js on Windows and QuickJS on Android. It does not extract browser cookies.
 * Lyrics use FFmpeg-exposed tags, sidecars and LRCLIB. Binary synced tags and captions are not fully decoded. Mashup preview renders a temporary WAV before playback. Cleanup offers a subset of the requested heuristics and templates. Duplicate handling hides extras. The automatic display recipe is named Auto.
 * SQLite records are loaded into memory. Large library performance, background operation, every audio format and provider interoperability require device testing. See SYNC_FORMAT.md for transfer limits. English only. CSV matching, full localization and log export remain pending.
