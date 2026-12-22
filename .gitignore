@@ -12,3 +12,4 @@ android/key.properties
 *.jks
 windows/flutter/ephemeral/
 *.log
+/[Jj]ugni.md

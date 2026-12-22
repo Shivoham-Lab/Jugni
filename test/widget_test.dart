@@ -48,6 +48,7 @@ void main() {
       final store = MemoryStore();
       store.data['local'] = {
         'updates': false,
+        'appUpdates': false,
         'download': 'music',
         'notice': true,
         'shortcuts': {
@@ -75,6 +76,7 @@ void main() {
     final store = MemoryStore();
     store.data['local'] = {
       'updates': false,
+      'appUpdates': false,
       'download': 'music',
       'notice': true,
     };
@@ -119,6 +121,7 @@ void main() {
     final store = MemoryStore();
     store.data['local'] = {
       'updates': false,
+      'appUpdates': false,
       'download': 'music',
       'notice': true,
     };
@@ -196,6 +199,7 @@ void main() {
       final store = MemoryStore();
       store.data['local'] = {
         'updates': false,
+        'appUpdates': false,
         'download': 'music',
         'notice': true,
       };

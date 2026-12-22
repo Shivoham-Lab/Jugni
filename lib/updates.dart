@@ -7,8 +7,9 @@ import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 import 'core.dart';
 import 'media.dart';
+part 'app_update.dart';
 
-const jugniVersion = '1.0.0';
+const jugniVersion = '1.0.1';
 const releaseRepo = 'Shivoham-Lab/Jugni';
 const nodeBase = 'https://nodejs.org/dist/latest-v24.x';
 const ffArchive =
@@ -79,7 +80,13 @@ Future<String> toolVersion(String path) async {
       .trim();
 }
 
-Future<void> verifiedDownload(String url, String digest, File target) async {
+Future<void> verifiedDownload(
+  String url,
+  String digest,
+  File target, {
+  int? size,
+  void Function(int)? progress,
+}) async {
   final client = http.Client();
   try {
     final r = await client
@@ -87,12 +94,22 @@ Future<void> verifiedDownload(String url, String digest, File target) async {
         .timeout(_timeout);
     if (r.statusCode != 200)
       throw HttpException('Download returned HTTP ${r.statusCode}');
+    var count = 0;
     await r.stream
         .timeout(const Duration(seconds: 45))
+        .map((chunk) {
+          count += chunk.length;
+          if (size != null && count > size)
+            throw const FormatException('Unexpected update size');
+          progress?.call(count);
+          return chunk;
+        })
         .pipe(target.openWrite());
+    if (size != null && size != count)
+      throw const FormatException('Incomplete update');
     if (await fileId(target.path) != digest)
       throw const FormatException(
-        'Update checksum mismatch. Original tools retained.',
+        'Update checksum mismatch. Nothing installed.',
       );
   } finally {
     client.close();

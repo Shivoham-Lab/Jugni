@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.14)
 project(runner LANGUAGES CXX)
 
+add_executable(jugni-update WIN32 update.cpp)
+target_compile_features(jugni-update PRIVATE cxx_std_17)
+target_compile_options(jugni-update PRIVATE /EHsc)
+
 # Define the application target. To change its name, change BINARY_NAME in the
 # top-level CMakeLists.txt, not the value here, or `flutter run` will no longer
 # work.

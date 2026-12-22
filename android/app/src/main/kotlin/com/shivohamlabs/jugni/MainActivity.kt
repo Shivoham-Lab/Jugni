@@ -29,6 +29,20 @@ class DownloadService : Service() {
 class MainActivity : AudioServiceActivity() {
     private lateinit var library: MusicFolders
 
+    @Suppress("DEPRECATION")
+    private fun verifyUpgrade(apk: java.io.File) {
+        val flags = android.content.pm.PackageManager.GET_SIGNATURES
+        val current = packageManager.getPackageInfo(packageName, flags)
+        val next = packageManager.getPackageArchiveInfo(apk.path, flags)
+            ?: error("Invalid APK")
+        require(next.packageName == packageName && next.versionCode > current.versionCode) {
+            "This APK is not a newer Jugni build."
+        }
+        require(!next.signatures.isNullOrEmpty() && next.signatures.contentEquals(current.signatures)) {
+            "Android signing certificate mismatch. Update cancelled."
+        }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // Android can drop a non-printing first key before the player receives focus.
@@ -56,6 +70,36 @@ class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         SyncJob.openingPlayer()
         super.configureFlutterEngine(engine)
+        MethodChannel(engine.dartExecutor.binaryMessenger, "jugni/install").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "abis" -> result.success(Build.SUPPORTED_ABIS.toList())
+                "install" -> {
+                    val apk = java.io.File(cacheDir, "jugni-updates/jugni.apk")
+                    thread {
+                        try {
+                            verifyUpgrade(apk)
+                            runOnUiThread {
+                                try {
+                                    if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+                                        startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                            android.net.Uri.parse("package:$packageName")))
+                                        result.success(false)
+                                    } else {
+                                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                                            this, "$packageName.updates", apk)
+                                        startActivity(Intent(Intent.ACTION_VIEW)
+                                            .setDataAndType(uri, "application/vnd.android.package-archive")
+                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                                        result.success(true)
+                                    }
+                                } catch (e: Exception) { result.error("install", e.message, null) }
+                            }
+                        } catch (e: Exception) { result.error("verify", e.message, null) }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
         val folders = MethodChannel(engine.dartExecutor.binaryMessenger, "jugni/folders")
         library = MusicFolders(this, folders)
         folders.setMethodCallHandler(library)

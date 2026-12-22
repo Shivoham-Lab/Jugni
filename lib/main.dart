@@ -212,7 +212,9 @@ class _HomeState extends State<Home> {
   RowData get prefs => db.prefs;
   late final Importer importer = Importer(db, update);
   final updateResults = <String, String>{};
-  String? appRelease;
+  AppUpdate? appRelease;
+  bool installing = false, hideUpdate = false, autoChecking = false;
+  int? updatePercent;
   bool checkingTools = false;
   String? connectedProvider;
   bool connecting = false;
@@ -267,6 +269,10 @@ class _HomeState extends State<Home> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       d.prepareTrack = prepare;
+      if (db.local['appUpdates'] != false &&
+          (Platform.isWindows || Platform.isAndroid)) {
+        automaticCheck();
+      }
       if (db.local['sync'] == true || db.local['provider'] != null) {
         run(() async {
           connectedProvider = (await credentials())['type'];
@@ -295,6 +301,7 @@ class _HomeState extends State<Home> {
       }
       if (db.local['sync'] == true) run(scheduledSync);
       periodic = Timer.periodic(const Duration(minutes: 30), (_) {
+        if (db.local['appUpdates'] != false) automaticCheck();
         if (db.local['sync'] == true) run(scheduledSync);
       });
     });
@@ -708,6 +715,23 @@ class _HomeState extends State<Home> {
                               ],
                             ),
                             const SizedBox(height: 14),
+                            if (page != 11 && appRelease != null && !hideUpdate)
+                              ListTile(
+                                title: Text(
+                                  'Jugni ${appRelease!.tag} available',
+                                ),
+                                subtitle: Text(
+                                  installing
+                                      ? updateResults['Jugni']!
+                                      : 'Review update',
+                                ),
+                                onTap: () => go(11),
+                                trailing: IconButton(
+                                  icon: const Icon(Icons.close),
+                                  onPressed: () =>
+                                      setState(() => hideUpdate = true),
+                                ),
+                              ),
                             if (message.isNotEmpty)
                               Material(
                                 color: cs.secondaryContainer,
